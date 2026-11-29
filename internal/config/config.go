@@ -3,7 +3,7 @@
 // One YAML file holds everything. Scalar keys can be overridden by environment variables named
 // RSS2TORZNAB_ plus the key path in upper case with "__" between levels (site.min_gap is
 // RSS2TORZNAB_SITE__MIN_GAP). List keys cannot be overridden. Site-specific lists (country tags,
-// daily categories) have no defaults: they belong in the deployment's file. Secret keys also accept <VAR>_FILE,
+// daily categories, site types) have no defaults: they belong in the deployment's file. Secret keys also accept <VAR>_FILE,
 // a path whose trimmed contents are the value.
 package config
 
@@ -56,6 +56,12 @@ type Category struct {
 	Name string `yaml:"name"`
 }
 
+// SiteType maps one site type label to a Torznab category.
+type SiteType struct {
+	Name     string `yaml:"name"`
+	Category int    `yaml:"category"`
+}
+
 // Site holds everything about the tracker site.
 type Site struct {
 	Adapter           string     `yaml:"adapter"`
@@ -70,6 +76,7 @@ type Site struct {
 	PartAsEpisode     bool       `yaml:"part_as_episode"`
 	DailyCategories   []string   `yaml:"daily_categories"`
 	Categories        []Category `yaml:"categories"`
+	Types             []SiteType `yaml:"types"`
 	ExcludeCategories []int      `yaml:"exclude_categories"`
 }
 
@@ -334,6 +341,22 @@ func (c *Config) validate() error {
 	}
 	if len(c.Site.Categories) == 0 {
 		bad("site.categories", "required")
+	}
+	if len(c.Site.Types) == 0 {
+		bad("site.types", "required, at least one entry")
+	}
+	typeSeen := map[string]bool{}
+	for i, t := range c.Site.Types {
+		k := fmt.Sprintf("site.types[%d]", i)
+		if t.Name == "" || typeSeen[t.Name] {
+			bad(k+".name", "required and unique (site.types)")
+		}
+		typeSeen[t.Name] = true
+		switch t.Category {
+		case 5030, 5040, 5045:
+		default:
+			bad(k+".category", "must be 5030, 5040 or 5045 (site.types)")
+		}
 	}
 	if len(c.Feeds) == 0 {
 		bad("feeds", "at least one feed is required")

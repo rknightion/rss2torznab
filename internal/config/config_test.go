@@ -17,6 +17,9 @@ site:
   release_group: GRP
   categories:
     - {id: 11, name: Drama}
+  types:
+    - {name: SD, category: 5030}
+    - {name: HD, category: 5040}
 feeds:
   - {name: latest, id: 1}
 `
@@ -50,6 +53,33 @@ func TestFloorsFailWithKeyName(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), key) {
 			t.Errorf("%s: got %v, want an error naming the key", key, err)
 		}
+	}
+}
+
+func TestSiteTypesValidation(t *testing.T) {
+	const block = "  types:\n    - {name: SD, category: 5030}\n    - {name: HD, category: 5040}\n"
+	if !strings.Contains(validYAML, block) {
+		t.Fatal("fixture block moved")
+	}
+	cases := map[string]string{
+		"missing":   strings.Replace(validYAML, block, "", 1),
+		"empty":     strings.Replace(validYAML, block, "  types: []\n", 1),
+		"duplicate": strings.Replace(validYAML, "{name: HD, category: 5040}", "{name: SD, category: 5040}", 1),
+		"category":  strings.Replace(validYAML, "category: 5040", "category: 5000", 1),
+		"no name":   strings.Replace(validYAML, "{name: HD, category: 5040}", "{category: 5040}", 1),
+	}
+	for name, y := range cases {
+		_, err := Parse([]byte(y), envOf(nil), "v1")
+		if err == nil || !strings.Contains(err.Error(), "site.types") {
+			t.Errorf("%s: got %v, want an error naming site.types", name, err)
+		}
+	}
+	c, err := Parse([]byte(validYAML), envOf(nil), "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Site.Types) != 2 || c.Site.Types[1].Name != "HD" || c.Site.Types[1].Category != 5040 {
+		t.Fatalf("types = %+v", c.Site.Types)
 	}
 }
 
