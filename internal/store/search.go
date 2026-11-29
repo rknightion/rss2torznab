@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/rknightion/rss2torznab/internal/model"
 )
@@ -170,6 +171,27 @@ func (s *Store) Latest(ctx context.Context, f Filter, n int) ([]Hit, error) {
 	w := &where{}
 	f.apply(w)
 	return s.hits(ctx, w, n)
+}
+
+// EachFirstSeenSince calls fn for every release first seen at or after since, newest first seen
+// first and then by descending torrent id, gone releases included. Rows are streamed, so a large
+// store is never held in memory. An error from fn stops the iteration and is returned.
+func (s *Store) EachFirstSeenSince(ctx context.Context, since time.Time, fn func(Hit) error) error {
+	rows, err := s.r.QueryContext(ctx, `SELECT `+releaseCols+` FROM releases WHERE first_seen_at >= ? ORDER BY first_seen_at DESC, torrent_id DESC`, since.Unix())
+	if err != nil {
+		return fmt.Errorf("first seen since: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		h, err := scanHit(rows)
+		if err != nil {
+			return fmt.Errorf("first seen since: %w", err)
+		}
+		if err := fn(h); err != nil {
+			return err
+		}
+	}
+	return rows.Err()
 }
 
 // CountItems counts releases passing f, and those among them with two forms (twins in RSS).

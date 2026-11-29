@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -87,6 +88,35 @@ func TestImportNeverOverwritesFeedButFillsNulls(t *testing.T) {
 	}
 	if st, _ := s.UpsertImported(ctx, []model.Release{imp}, keysFromTitle); st.Duplicate != 1 {
 		t.Fatalf("second import: %+v", st)
+	}
+}
+
+func TestUpsertImportedWithRunCommitsBothOrNeither(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	build := func(st UpsertStats) ImportRun {
+		return ImportRun{SHA256: "abc", Path: "p", LastLine: 2, New: st.New, StartedAt: t0}
+	}
+	st, err := s.UpsertImportedWithRun(ctx, []model.Release{rel(1, "Show S01E01"), rel(2, "Show S01E02")}, keysFromTitle, build)
+	if err != nil || st.New != 2 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if n, _ := s.Count(ctx); n != 2 {
+		t.Fatalf("count %d, want 2", n)
+	}
+	if run, _ := s.ImportRun(ctx, "abc"); run.LastLine != 2 || run.New != 2 {
+		t.Fatalf("checkpoint %+v", run)
+	}
+
+	// Break the checkpoint write: the releases must roll back with it.
+	if _, err := s.w.ExecContext(ctx, `DROP TABLE import_runs`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpsertImportedWithRun(ctx, []model.Release{rel(3, "Show S01E03")}, keysFromTitle, build); err == nil {
+		t.Fatal("want an error from the checkpoint write")
+	}
+	if n, _ := s.Count(ctx); n != 2 {
+		t.Fatalf("count %d after a failed checkpoint, want 2", n)
 	}
 }
 
@@ -264,6 +294,47 @@ func TestBackupIsOpenableCopy(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	if n, _ := c.Count(ctx); n != 2 {
 		t.Fatalf("copy holds %d rows", n)
+	}
+}
+
+func TestEachFirstSeenSince(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	at := func(id int64, title string, seen time.Duration) model.Release {
+		r := rel(id, title)
+		r.FirstSeenAt = t0.Add(seen)
+		return r
+	}
+	rs := []model.Release{at(1, "Old S01E01", -48*time.Hour), at(2, "Edge S01E01", -24*time.Hour), at(4, "Same B S01E01", -time.Hour), at(3, "Same A S01E01", -time.Hour), at(5, "New S01E01", 0)}
+	if _, err := s.UpsertFeedItems(ctx, rs, keysFromTitle); err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	err := s.EachFirstSeenSince(ctx, t0.Add(-24*time.Hour), func(h Hit) error {
+		got = append(got, h.Release.TorrentID)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []int64{5, 4, 3, 2} // newest first seen first, then torrent id, both descending
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+
+	stop := errors.New("stop")
+	calls := 0
+	err = s.EachFirstSeenSince(ctx, t0.Add(-48*time.Hour), func(Hit) error {
+		calls++
+		return stop
+	})
+	if !errors.Is(err, stop) || calls != 1 {
+		t.Errorf("err = %v after %d calls, want the callback error after 1", err, calls)
 	}
 }
 

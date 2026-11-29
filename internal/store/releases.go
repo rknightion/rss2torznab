@@ -228,6 +228,13 @@ func (s *Store) UpsertFeedItems(ctx context.Context, rs []model.Release, keys Ke
 // UpsertImported inserts imported rows that are absent. For a row that exists, it fills only a null
 // TVDB id, infohash or snapshot.
 func (s *Store) UpsertImported(ctx context.Context, rs []model.Release, keys KeysFunc) (UpsertStats, error) {
+	return s.UpsertImportedWithRun(ctx, rs, keys, nil)
+}
+
+// UpsertImportedWithRun is UpsertImported that also saves an import checkpoint in the same
+// transaction, so the rows and the checkpoint commit together or not at all. run builds the
+// checkpoint from the batch's stats; nil saves none.
+func (s *Store) UpsertImportedWithRun(ctx context.Context, rs []model.Release, keys KeysFunc, run func(UpsertStats) ImportRun) (UpsertStats, error) {
 	var st UpsertStats
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
@@ -269,6 +276,11 @@ func (s *Store) UpsertImported(ctx context.Context, rs []model.Release, keys Key
 			st.Filled++
 		} else {
 			st.Duplicate++
+		}
+	}
+	if run != nil {
+		if err := saveImportRun(ctx, tx, run(st)); err != nil {
+			return st, fmt.Errorf("upsert import: save checkpoint: %w", err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
