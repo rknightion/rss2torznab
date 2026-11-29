@@ -7,6 +7,7 @@ package search
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,6 +50,9 @@ type Options struct {
 	CountryTags        []string // profile country codes, any case
 	ExcludeTypes       []string // site types never served (Radio)
 	ExcludeCategoryIDs []int    // site.exclude_categories
+	// TypeCategories maps each served site type to its Torznab category (CatSD, CatHD or CatUHD).
+	// A type missing from it is never served. It comes from the deployment's site.types.
+	TypeCategories map[string]int
 }
 
 // Episode is a parsed ep parameter: a number, or a month and day (ep=MM/DD).
@@ -110,18 +114,6 @@ const (
 	CatUHD = 5045
 )
 
-var typeCategory = map[string]int{
-	"SD": CatSD, "SD Pack": CatSD,
-	"HD720p": CatHD, "HD720p Pack": CatHD, "HD1080p": CatHD, "HD1080p Pack": CatHD,
-	"HD2160p": CatUHD, "HD2160p Pack": CatUHD,
-}
-
-// CategoryOf returns the Torznab category of a site type.
-func CategoryOf(siteType string) (int, bool) {
-	c, ok := typeCategory[siteType]
-	return c, ok
-}
-
 // ParseCats parses a cat parameter. See Params.Cats for the nil and empty meanings.
 func ParseCats(s string) []int {
 	if strings.TrimSpace(s) == "" {
@@ -138,9 +130,9 @@ func ParseCats(s string) []int {
 
 // typesFor returns the site types served for the requested categories, sorted. Types with no TV
 // category are never served, so every item has a category.
-func typesFor(cats []int) []string {
+func (s *Searcher) typesFor(cats []int) []string {
 	var out []string
-	for t, c := range typeCategory {
+	for t, c := range s.opts.TypeCategories {
 		if cats == nil || slices.Contains(cats, CatTV) || slices.Contains(cats, c) {
 			out = append(out, t)
 		}
@@ -210,7 +202,14 @@ type Searcher struct {
 
 // New builds a Searcher. cat may be nil.
 func New(st Store, fold Folder, rend Renderer, cat Catalogue, opts Options) *Searcher {
+	opts.TypeCategories = maps.Clone(opts.TypeCategories)
 	return &Searcher{st: st, fold: fold, rend: rend, cat: cat, opts: opts}
+}
+
+// CategoryOf returns the Torznab category the deployment maps a site type to.
+func (s *Searcher) CategoryOf(siteType string) (int, bool) {
+	c, ok := s.opts.TypeCategories[siteType]
+	return c, ok
 }
 
 // shape is the request shape of the design's table, which decides the forms served.
@@ -241,7 +240,7 @@ func (s *Searcher) Do(ctx context.Context, p Params) (Result, error) {
 	}
 	offset := max(p.Offset, 0)
 	res := Result{Offset: offset}
-	types := typesFor(p.Cats)
+	types := s.typesFor(p.Cats)
 	if len(types) == 0 {
 		return res, nil
 	}

@@ -22,10 +22,20 @@ const (
 
 var I = searchtest.I
 
+// testTypes is the site-type mapping a deployment would configure.
+var testTypes = map[string]int{
+	"SD": search.CatSD, "SD Pack": search.CatSD,
+	"HD720p": search.CatHD, "HD720p Pack": search.CatHD, "HD1080p": search.CatHD, "HD1080p Pack": search.CatHD,
+	"HD2160p": search.CatUHD, "HD2160p Pack": search.CatUHD,
+}
+
 func newSearcher(t *testing.T, cat search.Catalogue, opts search.Options, specs ...searchtest.Spec) *search.Searcher {
 	t.Helper()
 	st := searchtest.Open(t)
 	searchtest.Seed(t, st, specs...)
+	if opts.TypeCategories == nil {
+		opts.TypeCategories = testTypes
+	}
 	if opts.CountryTags == nil {
 		opts.CountryTags = []string{"AU", "NZ", "CA"}
 	}
@@ -256,6 +266,29 @@ func TestCategoriesAndExcludedTypes(t *testing.T) {
 		if got := brief(res); !slices.Equal(got, want) {
 			t.Errorf("cat=%q: %v, want %v", cats, got, want)
 		}
+	}
+}
+
+func TestCustomTypeLabelIsServed(t *testing.T) {
+	s := newSearcher(t, nil, search.Options{TypeCategories: map[string]int{"HD-1080": search.CatHD, "SD-480": search.CatSD}},
+		searchtest.Spec{ID: 1, Name: "custom show", Type: "HD-1080", Season: I(1), Ep: I(1), Forms: std},
+		searchtest.Spec{ID: 2, Name: "other show", Type: "SD-480", Season: I(1), Ep: I(1), Forms: std},
+		searchtest.Spec{ID: 3, Name: "unmapped show", Type: "HD1080p", Season: I(1), Ep: I(1), Forms: std})
+	for cats, want := range map[string][]string{
+		"5040": {"1:standard"},
+		"5030": {"2:standard"},
+		"":     {"2:standard", "1:standard"},
+	} {
+		res := do(t, s, search.Params{T: "tvsearch", Cats: search.ParseCats(cats)})
+		if got := brief(res); !slices.Equal(got, want) {
+			t.Errorf("cat=%q: %v, want %v", cats, got, want)
+		}
+	}
+	if c, ok := s.CategoryOf("HD-1080"); !ok || c != search.CatHD {
+		t.Errorf("CategoryOf(HD-1080) = %d, %v", c, ok)
+	}
+	if _, ok := s.CategoryOf("HD1080p"); ok {
+		t.Error("CategoryOf served a type the deployment did not map")
 	}
 }
 
