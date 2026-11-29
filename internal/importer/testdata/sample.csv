@@ -1,0 +1,11 @@
+torrent_id,title,published_at,type,size_bytes,size,category,uploader,info_url,tvdb_id,infohash,seeders,leechers,completed,observed_at
+5001,Harbour Lights S12E34 (Nov 29 2026) [1080p mp4 subs],2026-11-29T20:00:00Z,HD1080p,1288490188,,Soaps,uploader-a,https://tracker.example.invalid/torrents/5001,1001,1111111111111111111111111111111111111111,12,1,340,2026-11-30T09:00:00Z
+5002,Harbour Lights S12E34 (Nov 29 2026) [540p mp4 subs],2026-11-29T20:01:00Z,SD,,766.39 MiB,30,,,,,,,,
+5003,The Salt Road - Series 3 (2024) [1080p mp4 subs],2026-11-28T08:00:00Z,HD1080p Pack,,12.5 GiB,Documentaries,,,,,,,,
+5004,Quiz Nights (28 Nov 2026) [540p mp4],29/11/2026,SD,300000000,,,,,,,,,,
+5005,"Quiz Nights, Late Edition (27 Nov 2026) [540p mp4]",2026-11-27T22:00:00+00:00,SD,310000000,,,,,,,,,,
+5006,Cinder Hollow (1977) mkv,2026-11-20T12:00:00Z,SD,1500000000,,Movies,,,,,,,,
+5007,,2026-11-19T12:00:00Z,SD,1500000000,,,,,,,,,,
+5008,Ridge Line S01E01 [2160p mkv HEVC],2026-11-18T12:00:00Z,HD2160p,,4.14 GiB,,,,,,,,,
+5009,Ridge Line S01E02 [720p mp4],2026-11-18T13:00:00Z,HD720p,900000000,,,,,2002,,,,,
+5010,Low Tide Detectives S01E01-E02 [720p mp4],2026-11-17T13:00:00Z,HD720p,1900000000,,,,,,,,,,
