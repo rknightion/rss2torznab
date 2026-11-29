@@ -53,6 +53,27 @@ func TestFloorsFailWithKeyName(t *testing.T) {
 	}
 }
 
+func TestExplicitZeroJitterIsKept(t *testing.T) {
+	y := strings.Replace(validYAML, "{name: latest, id: 1}", "{name: latest, id: 1, interval: 30m, jitter: 0s}", 1)
+	c, err := Parse([]byte(y), envOf(nil), "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Feeds[0].Jitter.D() != 0 {
+		t.Fatalf("jitter = %s, want 0", c.Feeds[0].Jitter.D())
+	}
+}
+
+func TestNoSiteSpecificListDefaults(t *testing.T) {
+	c, err := Parse([]byte(validYAML), envOf(nil), "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Site.CountryTags) != 0 || len(c.Site.DailyCategories) != 0 {
+		t.Fatalf("site lists defaulted: %v %v", c.Site.CountryTags, c.Site.DailyCategories)
+	}
+}
+
 func TestEnvOverridesScalar(t *testing.T) {
 	c, err := Parse([]byte(validYAML), envOf(map[string]string{"RSS2TORZNAB_SITE__MIN_GAP": "15s"}), "v1")
 	if err != nil {

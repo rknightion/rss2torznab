@@ -2,7 +2,8 @@
 //
 // One YAML file holds everything. Scalar keys can be overridden by environment variables named
 // RSS2TORZNAB_ plus the key path in upper case with "__" between levels (site.min_gap is
-// RSS2TORZNAB_SITE__MIN_GAP). List keys cannot be overridden. Secret keys also accept <VAR>_FILE,
+// RSS2TORZNAB_SITE__MIN_GAP). List keys cannot be overridden. Site-specific lists (country tags,
+// daily categories) have no defaults: they belong in the deployment's file. Secret keys also accept <VAR>_FILE,
 // a path whose trimmed contents are the value.
 package config
 
@@ -78,6 +79,8 @@ type Feed struct {
 	ID       int      `yaml:"id"`
 	Interval Duration `yaml:"interval"`
 	Jitter   Duration `yaml:"jitter"`
+
+	jitterSet bool // jitter was written in the file, so an explicit 0s is kept
 }
 
 // Torznab holds result defaults.
@@ -145,6 +148,17 @@ func Parse(raw []byte, env Env, version string) (*Config, error) {
 	if err := yaml.Unmarshal(raw, &c); err != nil {
 		return nil, fmt.Errorf("parse config: %w", err)
 	}
+	var present struct {
+		Feeds []map[string]any `yaml:"feeds"`
+	}
+	if err := yaml.Unmarshal(raw, &present); err != nil {
+		return nil, fmt.Errorf("parse config: %w", err)
+	}
+	for i := range c.Feeds {
+		if i < len(present.Feeds) {
+			_, c.Feeds[i].jitterSet = present.Feeds[i]["jitter"]
+		}
+	}
 	c.defaults(version)
 	if err := applyEnv(reflect.ValueOf(&c).Elem(), "", env); err != nil {
 		return nil, err
@@ -173,15 +187,11 @@ func (c *Config) defaults(version string) {
 	setStr(&c.Site.UserAgent, "rss2torznab/"+version)
 	setStr(&c.Site.FlagLabels, "unknown")
 	setDur(&c.Site.MinGap, 10*time.Second)
-	if c.Site.CountryTags == nil {
-		c.Site.CountryTags = []string{"AU", "NZ", "CA", "IE", "US"}
-	}
-	if c.Site.DailyCategories == nil {
-		c.Site.DailyCategories = []string{"News", "Soaps", "Sport", "Current Affairs", "Entertainment"}
-	}
 	for i := range c.Feeds {
 		setDur(&c.Feeds[i].Interval, 2*time.Hour)
-		setDur(&c.Feeds[i].Jitter, 10*time.Minute)
+		if !c.Feeds[i].jitterSet {
+			c.Feeds[i].Jitter = Duration(10 * time.Minute)
+		}
 	}
 	one := func(p **int) {
 		if *p == nil {
