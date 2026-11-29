@@ -232,3 +232,53 @@ groups:
               stability: development
         stability: development
         brief: "A title field the normaliser filled with a default."
+      - id: rss2torznab.release.id
+        type: int
+        stability: development
+        brief: "The tracker torrent id of a release."
+        examples: [1234]
+      - id: rss2torznab.search.query
+        type: string
+        stability: development
+        brief: "The free-text q of a Torznab search, as sent."
+        examples: ["some show"]
+      - id: rss2torznab.search.tvdb_id
+        type: int
+        stability: development
+        brief: "The tvdbid a Torznab tvsearch asked for."
+        examples: [81189]
+      - id: rss2torznab.search.season
+        type: int
+        stability: development
+        brief: "The season a Torznab tvsearch asked for."
+        examples: [2]
+      - id: rss2torznab.search.items
+        type: int
+        stability: development
+        brief: "Items returned in one page of a Torznab search."
+        examples: [74]
+      - id: rss2torznab.search.total
+        type: int
+        stability: development
+        brief: "Items matching a Torznab search across all pages."
+        examples: [74]
+      - id: rss2torznab.feed.items
+        type: int
+        stability: development
+        brief: "Items in one feed reply."
+        examples: [50]
+      - id: rss2torznab.feed.new_items
+        type: int
+        stability: development
+        brief: "Items in one feed reply that were new releases."
+        examples: [2]
+      - id: rss2torznab.catalogue.series_count
+        type: int
+        stability: development
+        brief: "Series read from Sonarr by a catalogue refresh."
+        examples: [657]
+      - id: rss2torznab.catalogue.matched_releases
+        type: int
+        stability: development
+        brief: "Stored releases a catalogue refresh matched to a series."
+        examples: [12]

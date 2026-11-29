@@ -8,12 +8,17 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	neturl "net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
+	otelsemconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/rknightion/rss2torznab/internal/ratelimit"
 	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
@@ -40,6 +45,7 @@ type Options struct {
 
 // Client is the only HTTP client for the site. Every request goes through the gate.
 type Client struct {
+	tracer   trace.Tracer
 	reqs     metric.Int64Counter
 	reqDur   metric.Float64Histogram
 	gateWait metric.Float64Histogram
@@ -55,6 +61,7 @@ type Client struct {
 func NewClient(g *ratelimit.Gate, o Options) *Client {
 	c := &Client{gate: g, hc: o.HTTPClient, clk: o.Clock, ua: o.UserAgent, poll: o.PollTimeout, dl: o.FetchTimeout}
 	m := otel.Meter("github.com/rknightion/rss2torznab/internal/tracker")
+	c.tracer = otel.Tracer("github.com/rknightion/rss2torznab/internal/tracker")
 	// Instrument creation only fails on an invalid name, which these are not.
 	c.reqs, _ = m.Int64Counter(semconv.TrackerRequestsName, metric.WithUnit(semconv.TrackerRequestsUnit), metric.WithDescription(semconv.TrackerRequestsDescription))
 	c.reqDur, _ = m.Float64Histogram(semconv.TrackerRequestDurationName, metric.WithUnit(semconv.TrackerRequestDurationUnit), metric.WithDescription(semconv.TrackerRequestDurationDescription),
@@ -97,14 +104,28 @@ func (c *Client) ExpectedStart() time.Time { return c.gate.ExpectedStart() }
 //
 // maxWait 0 waits as long as the gate needs. accept decides whether a 200 body is what the caller
 // wanted; a rejected body is a block page. A nil accept accepts every 200.
-func (c *Client) Do(ctx context.Context, p Purpose, url string, maxWait time.Duration, accept func([]byte) error) (Response, error) {
+func (c *Client) Do(ctx context.Context, p Purpose, url string, maxWait time.Duration, accept func([]byte) error) (_ Response, err error) {
+	purpose := semconv.TrackerPurposeKey.String(p.String())
+	ctx, span := c.tracer.Start(ctx, semconv.TrackerRequestSpan, trace.WithAttributes(purpose))
+	defer func() {
+		if err != nil {
+			span.SetStatus(codes.Error, "no reply") // never err.Error(): an error may carry the URL
+		}
+		span.End()
+	}()
+
 	queued := time.Now()
-	if err := c.gate.Acquire(ctx, maxWait); err != nil {
+	gctx, gspan := c.tracer.Start(ctx, semconv.GateAcquireSpan, trace.WithAttributes(purpose))
+	err = c.gate.Acquire(gctx, maxWait)
+	if err != nil {
+		gspan.SetStatus(codes.Error, "refused")
+	}
+	gspan.End()
+	if err != nil {
 		return Response{}, refusal(p, err)
 	}
 	start := c.clk.Now()
 	began := time.Now()
-	purpose := semconv.TrackerPurposeKey.String(p.String())
 	c.gateWait.Record(ctx, began.Sub(queued).Seconds(), metric.WithAttributes(purpose))
 
 	timeout, bodyCap := c.poll, int64(PollBodyCap)
@@ -131,7 +152,12 @@ func (c *Client) Do(ctx context.Context, p Purpose, url string, maxWait time.Dur
 		c.applyGateEffect(ctx, resp)
 	}
 	took := time.Since(began)
-	attrs := metric.WithAttributes(purpose, semconv.TrackerReplyClassKey.String(resp.Class.String()))
+	class := semconv.TrackerReplyClassKey.String(resp.Class.String())
+	span.SetAttributes(class)
+	if resp.Class != ClassOK {
+		span.SetStatus(codes.Error, resp.Class.String())
+	}
+	attrs := metric.WithAttributes(purpose, class)
 	c.reqs.Add(ctx, 1, attrs)
 	c.reqDur.Record(ctx, took.Seconds(), attrs)
 	slog.Default().LogAttrs(ctx, slog.LevelInfo, "tracker request",
@@ -168,14 +194,25 @@ func (c *Client) fetch(ctx context.Context, url string, bodyCap int64) (resp Res
 		return Response{}, false, false
 	}
 	req.Header.Set("User-Agent", c.ua)
+	// The client span records neither the URL, which carries the RSS key, nor an error message,
+	// which may quote it. No trace context is injected: the request must look like a feed reader's.
+	_, span := c.tracer.Start(ctx, http.MethodGet, trace.WithSpanKind(trace.SpanKindClient), trace.WithAttributes(
+		otelsemconv.HTTPRequestMethodGet, otelsemconv.ServerAddress(req.URL.Hostname()), otelsemconv.ServerPort(urlPort(req.URL))))
+	defer span.End()
 	res, err := c.hc.Do(req) // #nosec G107 G704 -- the URL is built by the adapter from config
 	if err != nil {
+		failSpan(span, errorType(err))
 		return Response{}, false, false
 	}
 	defer func() { _ = res.Body.Close() }()
+	span.SetAttributes(otelsemconv.HTTPResponseStatusCode(res.StatusCode))
+	if res.StatusCode >= 400 {
+		failSpan(span, otelsemconv.ErrorTypeKey.String(strconv.Itoa(res.StatusCode)))
+	}
 	resp = Response{Status: res.StatusCode, Header: res.Header}
 	body, err := io.ReadAll(io.LimitReader(res.Body, bodyCap+1))
 	if err != nil {
+		failSpan(span, errorType(err))
 		resp.Body = body
 		return resp, false, false
 	}
@@ -184,6 +221,35 @@ func (c *Client) fetch(ctx context.Context, url string, bodyCap int64) (resp Res
 	}
 	resp.Body = body
 	return resp, truncated, true
+}
+
+func failSpan(span trace.Span, errType attribute.KeyValue) {
+	span.SetAttributes(errType)
+	span.SetStatus(codes.Error, errType.Value.AsString())
+}
+
+// errorType names a transport error without its message: "timeout" for a deadline, else the type of
+// the error beneath *url.Error.
+func errorType(err error) attribute.KeyValue {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return otelsemconv.ErrorTypeKey.String("timeout")
+	}
+	var ue *neturl.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		err = ue.Err
+	}
+	return otelsemconv.ErrorType(err)
+}
+
+// urlPort is the URL's port, or the scheme's default.
+func urlPort(u *neturl.URL) int {
+	if p, err := strconv.Atoi(u.Port()); err == nil {
+		return p
+	}
+	if u.Scheme == "http" {
+		return 80
+	}
+	return 443
 }
 
 var challengeMarkers = [][]byte{[]byte("cf-chl"), []byte("Attention Required"), []byte("error code: 1020"), []byte("challenge-platform")}

@@ -8,9 +8,11 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/rknightion/rss2torznab/internal/store"
+	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
 	"github.com/rknightion/rss2torznab/internal/tracker"
 )
 
@@ -87,27 +89,28 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 	}
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil || id <= 0 {
-		s.downloadMetric("not_found")
+		s.downloadMetric(r.Context(), "not_found")
 		http.NotFound(w, r)
 		return
 	}
+	trace.SpanFromContext(r.Context()).SetAttributes(semconv.ReleaseIDKey.Int64(id))
 	hit, err := s.d.Releases.Get(r.Context(), id)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
-		s.downloadMetric("not_found")
+		s.downloadMetric(r.Context(), "not_found")
 		http.NotFound(w, r)
 		return
 	case err != nil:
-		s.log.Error("download lookup failed", "id", id, "err", err)
+		s.log.ErrorContext(r.Context(), "download lookup failed", "id", id, "err", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	case hit.Release.GoneAt != nil:
-		s.downloadMetric("gone")
+		s.downloadMetric(r.Context(), "gone")
 		http.NotFound(w, r)
 		return
 	}
 	if body, ok := s.dl.cached(id); ok {
-		s.downloadMetric("cache")
+		s.downloadMetric(r.Context(), "cache")
 		writeTorrent(w, id, body)
 		return
 	}
@@ -120,7 +123,7 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	case res := <-ch:
 		o := res.Val.(outcome)
-		s.downloadMetric(o.metric)
+		s.downloadMetric(r.Context(), o.metric)
 		switch o.status {
 		case http.StatusOK:
 			writeTorrent(w, id, o.body)
@@ -169,7 +172,7 @@ func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
 		case errors.As(err, &auth):
 			return outcome{status: http.StatusServiceUnavailable, metric: "auth_failed"}
 		}
-		s.log.Warn("torrent fetch failed", "id", id, "err", err)
+		s.log.WarnContext(parent, "torrent fetch failed", "id", id, "err", err)
 		return outcome{status: http.StatusBadGateway, metric: "transient"}
 	}
 	switch resp.Class {
@@ -189,7 +192,7 @@ func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
 		return outcome{status: http.StatusOK, body: resp.Body, metric: "ok"}
 	case tracker.ClassGone:
 		if err := s.d.Releases.MarkGone(ctx, id, s.cfg.Now()); err != nil {
-			s.log.Warn("mark gone failed", "id", id, "err", err)
+			s.log.WarnContext(parent, "mark gone failed", "id", id, "err", err)
 		}
 		return outcome{status: http.StatusNotFound, metric: "gone"}
 	case tracker.ClassAuthFailed:

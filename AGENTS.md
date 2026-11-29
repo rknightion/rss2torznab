@@ -25,3 +25,7 @@ answers Torznab queries from the store. It is the only thing that sends requests
   in `telemetry/registry`; code uses the generated names in `internal/telemetry/semconv`, never a
   string literal. Edit the registry, run `just semconv` (needs Docker) and commit the generated
   files; CI runs `just semconv-check`. Metric attributes stay bounded enums or configured names.
+- Tracker requests are traced without the URL (it carries the RSS key), without error messages
+  (they can quote it) and without injecting trace context: the site must see a plain feed reader.
+  `TestSpansKeepTheURLAndTraceContextFromTheSite` guards this. Never wrap the tracker client in
+  otelhttp.

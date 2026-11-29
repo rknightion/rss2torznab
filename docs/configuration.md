@@ -37,11 +37,14 @@ A value below a floor stops start-up with an error naming the key.
 | `sonarr.api_key` | | required with `sonarr.url` | yes |
 | `sonarr.refresh` | `6h` | at least `1h` | |
 | `sonarr.umbrella_series` | none | positive TVDB ids of umbrella series (episodes are separate programmes, season = year); needs `sonarr.url`. Their episodes are read at each refresh, releases are matched to an episode by air date (one day before to two days after) and at least two thirds of their name words in the episode title, and matches are served as `<Series.Name>.SxxEyy` with the series' tvdbid, in RSS and to tvsearch by tvdbid, title or alias | |
-| `otlp.endpoint` | off | OTLP/HTTP base URL; `/v1/metrics` is appended | |
+| `otlp.endpoint` | off | OTLP/HTTP base URL; `/v1/metrics` and `/v1/traces` are appended | |
 | `otlp.instance_id`, `otlp.token` | | basic auth; set both or neither | token |
 | `backup.keep` | `7` | daily `VACUUM INTO` snapshots kept | |
 
-## Metrics
+## Telemetry
 
-Exported over OTLP when `otlp.endpoint` is set. The metrics and their attributes are listed in
-[telemetry.md](telemetry.md), which is generated from the Weaver registry in `telemetry/registry`.
+Metrics and traces are exported over OTLP/HTTP when `otlp.endpoint` is set; logs stay on stdout
+as JSON, and a line logged inside a span carries its `trace_id` and `span_id`. The metrics, spans
+and attributes are listed in [telemetry.md](telemetry.md), which is generated from the Weaver
+registry in `telemetry/registry`. The Go runtime metrics (`go.*`) and the HTTP server metrics and
+spans (`http.server.*`, from otelhttp) follow the OpenTelemetry semantic conventions.

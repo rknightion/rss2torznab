@@ -47,7 +47,7 @@ download:
 #   umbrella_series: []        # TVDB ids of umbrella series, whose episodes are separate programmes
 #                              # (season = year); releases are matched to them by air date and title
 
-# Optional: OpenTelemetry metrics over OTLP/HTTP.
+# Optional: OpenTelemetry metrics and traces over OTLP/HTTP.
 # otlp:
 #   endpoint: "https://otlp.example.invalid/otlp"
 #   instance_id: "123456"      # basic-auth user; token from RSS2TORZNAB_OTLP__TOKEN

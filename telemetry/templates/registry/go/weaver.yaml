@@ -8,3 +8,7 @@ templates:
     filter: '[.groups[] | select(.type == "metric")] | sort_by(.metric_name)'
     application_mode: single
     file_name: metrics.go
+  - template: spans.go.j2
+    filter: '[.groups[] | select(.type == "span" and .span_kind == "internal")] | sort_by(.id)'
+    application_mode: single
+    file_name: spans.go

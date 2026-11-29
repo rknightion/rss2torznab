@@ -12,9 +12,12 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/rknightion/rss2torznab/internal/health"
 	"github.com/rknightion/rss2torznab/internal/search"
 	"github.com/rknightion/rss2torznab/internal/store"
+	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
 	"github.com/rknightion/rss2torznab/internal/tracker"
 )
 
@@ -117,13 +120,17 @@ func (s *Server) keyOK(got string) bool {
 	return subtle.ConstantTimeCompare(sum[:], s.keySum[:]) == 1
 }
 
-func (s *Server) queryMetric(t, result string) {
+// queryMetric counts one /api request and records its function and result on the server span.
+func (s *Server) queryMetric(ctx context.Context, t, result string) {
+	trace.SpanFromContext(ctx).SetAttributes(semconv.TorznabFunctionKey.String(t), semconv.TorznabResultKey.String(result))
 	if s.metrics != nil {
 		s.metrics.Query(t, result)
 	}
 }
 
-func (s *Server) downloadMetric(result string) {
+// downloadMetric counts one download request and records its result on the server span.
+func (s *Server) downloadMetric(ctx context.Context, result string) {
+	trace.SpanFromContext(ctx).SetAttributes(semconv.DownloadResultKey.String(result))
 	if s.metrics != nil {
 		s.metrics.Download(result)
 	}
@@ -145,21 +152,21 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 		label = "other"
 	}
 	if !s.keyOK(q.Get("apikey")) {
-		s.queryMetric(label, "auth")
+		s.queryMetric(r.Context(), label, "auth")
 		writeError(w, errCredentials, "Incorrect user credentials")
 		return
 	}
 	switch t {
 	case "":
-		s.queryMetric(label, "error")
+		s.queryMetric(r.Context(), label, "error")
 		writeError(w, errMissingT, "Missing parameter (t)")
 	case "caps":
-		s.queryMetric(label, "ok")
+		s.queryMetric(r.Context(), label, "ok")
 		writeCaps(w, s.cfg.HasCatalogue)
 	case "search", "tvsearch":
 		s.handleSearch(w, r, t)
 	default:
-		s.queryMetric(label, "error")
+		s.queryMetric(r.Context(), label, "error")
 		writeError(w, errNoFunction, "No such function")
 	}
 }
@@ -236,18 +243,29 @@ func parseParams(t string, q map[string][]string) (search.Params, string) {
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request, t string) {
 	p, bad := parseParams(t, r.URL.Query())
 	if bad != "" {
-		s.queryMetric(t, "error")
+		s.queryMetric(r.Context(), t, "error")
 		writeError(w, errBadParam, "Incorrect parameter ("+bad+")")
 		return
 	}
+	span := trace.SpanFromContext(r.Context())
+	if p.Q != "" {
+		span.SetAttributes(semconv.SearchQueryKey.String(p.Q))
+	}
+	if p.TVDBID != nil {
+		span.SetAttributes(semconv.SearchTvdbIDKey.Int64(*p.TVDBID))
+	}
+	if p.Season != nil {
+		span.SetAttributes(semconv.SearchSeasonKey.Int(*p.Season))
+	}
 	res, err := s.d.Search.Do(r.Context(), p)
 	if err != nil {
-		s.log.Error("search failed", "t", t, "err", err)
-		s.queryMetric(t, "error")
+		s.log.ErrorContext(r.Context(), "search failed", "t", t, "err", err)
+		s.queryMetric(r.Context(), t, "error")
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	s.queryMetric(t, "ok")
+	span.SetAttributes(semconv.SearchItemsKey.Int(len(res.Items)), semconv.SearchTotalKey.Int(res.Total))
+	s.queryMetric(r.Context(), t, "ok")
 	s.writeResults(w, res)
 }
 
