@@ -159,7 +159,15 @@ func (s *Store) ImportRun(ctx context.Context, sha string) (ImportRun, error) {
 
 // SaveImportRun writes an import checkpoint.
 func (s *Store) SaveImportRun(ctx context.Context, r ImportRun) error {
-	_, err := s.w.ExecContext(ctx, `INSERT INTO import_runs (sha256, path, last_line, new, duplicate, rejected, started_at, finished_at)
+	return saveImportRun(ctx, s.w, r)
+}
+
+type execer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func saveImportRun(ctx context.Context, db execer, r ImportRun) error {
+	_, err := db.ExecContext(ctx, `INSERT INTO import_runs (sha256, path, last_line, new, duplicate, rejected, started_at, finished_at)
  VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(sha256) DO UPDATE SET path = excluded.path, last_line = excluded.last_line,
  new = excluded.new, duplicate = excluded.duplicate, rejected = excluded.rejected,
  started_at = excluded.started_at, finished_at = excluded.finished_at`,

@@ -203,6 +203,39 @@ func TestStopAfterBatchTwoResumesAtBatchThree(t *testing.T) {
 	}
 }
 
+func TestResumeDropsRejectsPastTheCommittedCheckpoint(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	path := copyTestdata(t, "sample.jsonl")
+	im := New(st, keysFunc(t, nil), testCats)
+	stop := errors.New("stop")
+	im.afterBatch = func(batch int) error {
+		if batch == 2 {
+			return stop
+		}
+		return nil
+	}
+	if _, err := im.Import(ctx, path, Options{BatchSize: 3}); !errors.Is(err, stop) {
+		t.Fatalf("err = %v, want the stop", err)
+	}
+	// A crash after the rejects were appended but before the checkpoint committed leaves lines past it.
+	if err := appendRejects(path+".rejects.jsonl", []reject{{Line: 7, Reason: "title: required"}}); err != nil {
+		t.Fatal(err)
+	}
+	im.afterBatch = nil
+	res, err := im.Import(ctx, path, Options{BatchSize: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.New != 8 || res.Rejected != 2 || res.Duplicate != 0 {
+		t.Errorf("cumulative counts after resume: %+v", res)
+	}
+	rej := readRejects(t, path+".rejects.jsonl")
+	if len(rej) != 2 || rej[0].Line != 4 || rej[1].Line != 7 {
+		t.Errorf("rejects after resume: %+v", rej)
+	}
+}
+
 func TestBadRowsAreRejectedWithTheirLine(t *testing.T) {
 	ctx := context.Background()
 	for name, lines := range map[string][2]int{"sample.jsonl": {4, 7}, "sample.csv": {5, 8}} {
@@ -286,6 +319,7 @@ func TestRowValidation(t *testing.T) {
 		{"bad tvdb", `{"torrent_id":2,"title":"x","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tvdb_id":"abc"}`, "tvdb_id"},
 		{"counts without observed_at", `{"torrent_id":2,"title":"x","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"seeders":3}`, "observed_at"},
 		{"negative seeders", `{"torrent_id":2,"title":"x","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"seeders":-1,"observed_at":"2026-11-30T09:00:00Z"}`, "seeders"},
+		{"unknown bool, array and object fields", `{"torrent_id":3,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"freeleech":true,"tags":["a","b"],"extra":{"k":1}}`, ""},
 		{"object as value", `{"torrent_id":2,"title":{"a":1},"published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1}`, "title"},
 	}
 	for _, tt := range tests {

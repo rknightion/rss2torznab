@@ -90,6 +90,35 @@ func TestImportNeverOverwritesFeedButFillsNulls(t *testing.T) {
 	}
 }
 
+func TestUpsertImportedWithRunCommitsBothOrNeither(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	build := func(st UpsertStats) ImportRun {
+		return ImportRun{SHA256: "abc", Path: "p", LastLine: 2, New: st.New, StartedAt: t0}
+	}
+	st, err := s.UpsertImportedWithRun(ctx, []model.Release{rel(1, "Show S01E01"), rel(2, "Show S01E02")}, keysFromTitle, build)
+	if err != nil || st.New != 2 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	if n, _ := s.Count(ctx); n != 2 {
+		t.Fatalf("count %d, want 2", n)
+	}
+	if run, _ := s.ImportRun(ctx, "abc"); run.LastLine != 2 || run.New != 2 {
+		t.Fatalf("checkpoint %+v", run)
+	}
+
+	// Break the checkpoint write: the releases must roll back with it.
+	if _, err := s.w.ExecContext(ctx, `DROP TABLE import_runs`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpsertImportedWithRun(ctx, []model.Release{rel(3, "Show S01E03")}, keysFromTitle, build); err == nil {
+		t.Fatal("want an error from the checkpoint write")
+	}
+	if n, _ := s.Count(ctx); n != 2 {
+		t.Fatalf("count %d after a failed checkpoint, want 2", n)
+	}
+}
+
 func TestFeedOverImportedRowTakesOverAndKeepsSnapshot(t *testing.T) {
 	s, _ := open(t)
 	ctx := context.Background()

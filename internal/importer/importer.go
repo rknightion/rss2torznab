@@ -152,6 +152,13 @@ func (r row) with(fields map[string]string, err error) row {
 	return r
 }
 
+// knownFields are the names a row may carry; any other property is ignored.
+var knownFields = map[string]bool{
+	"torrent_id": true, "title": true, "published_at": true, "type": true, "size_bytes": true, "size": true,
+	"category": true, "uploader": true, "info_url": true, "tvdb_id": true, "infohash": true,
+	"seeders": true, "leechers": true, "completed": true, "observed_at": true,
+}
+
 func parseJSONLine(text string) (map[string]string, error) {
 	dec := json.NewDecoder(strings.NewReader(text))
 	dec.UseNumber()
@@ -167,6 +174,9 @@ func parseJSONLine(text string) (map[string]string, error) {
 	}
 	out := make(map[string]string, len(obj))
 	for k, v := range obj {
+		if !knownFields[k] {
+			continue // unknown fields are ignored, whatever their type
+		}
 		switch x := v.(type) {
 		case string:
 			out[k] = x
@@ -392,6 +402,8 @@ func (im *Importer) Import(ctx context.Context, path string, o Options) (Result,
 		if err := os.Remove(res.RejectsPath); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return res, fmt.Errorf("import: clear rejects file: %w", err)
 		}
+	} else if err := trimRejects(res.RejectsPath, resume); err != nil {
+		return res, err
 	}
 
 	f, err := os.Open(path) // #nosec G304 -- the operator names the import file
@@ -418,23 +430,27 @@ func (im *Importer) Import(ctx context.Context, path string, o Options) (Result,
 		if rows == 0 {
 			return nil
 		}
+		// Rejects go first; if the commit below never happens, a resume drops lines past the checkpoint.
 		if err := appendRejects(res.RejectsPath, rejects); err != nil {
 			return err
 		}
-		var st store.UpsertStats
-		if len(pending) > 0 {
-			if st, err = im.st.UpsertImported(ctx, pending, im.keys); err != nil {
-				return fmt.Errorf("import: %w", err)
-			}
+		// The rows and the checkpoint commit in one transaction, so a stop cannot split them.
+		st, err := im.st.UpsertImportedWithRun(ctx, pending, im.keys, func(st store.UpsertStats) store.ImportRun {
+			next := run
+			next.New += st.New
+			next.Duplicate += st.Duplicate + st.Filled
+			next.Rejected += len(rejects)
+			next.LastLine = lastLine
+			return next
+		})
+		if err != nil {
+			return fmt.Errorf("import: %w", err)
 		}
 		run.New += st.New
 		run.Duplicate += st.Duplicate + st.Filled
 		run.Rejected += len(rejects)
-		res.Filled += st.Filled
 		run.LastLine = lastLine
-		if err := im.st.SaveImportRun(ctx, run); err != nil {
-			return fmt.Errorf("import: save checkpoint: %w", err)
-		}
+		res.Filled += st.Filled
 		pending, rejects, rows = nil, nil, 0
 		batchNo++
 		if im.afterBatch != nil {
@@ -485,6 +501,38 @@ func (im *Importer) Import(ctx context.Context, path string, o Options) (Result,
 func fillResult(res Result, run store.ImportRun) Result {
 	res.New, res.Duplicate, res.Rejected, res.Lines = run.New, run.Duplicate, run.Rejected, run.LastLine
 	return res
+}
+
+// trimRejects drops reject lines past the last committed line: a stop after the rejects were
+// written but before the checkpoint committed leaves them, and the resume would write them again.
+func trimRejects(path string, lastLine int) error {
+	b, err := os.ReadFile(path) // #nosec G304 -- next to the import file
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("import: read rejects: %w", err)
+	}
+	var keep bytes.Buffer
+	dropped := false
+	for _, ln := range bytes.SplitAfter(b, []byte("\n")) {
+		if len(bytes.TrimSpace(ln)) == 0 {
+			continue
+		}
+		var r reject
+		if json.Unmarshal(ln, &r) == nil && r.Line > lastLine {
+			dropped = true
+			continue
+		}
+		keep.Write(ln)
+	}
+	if !dropped {
+		return nil
+	}
+	if err := os.WriteFile(path, keep.Bytes(), 0o600); err != nil { // #nosec G306 G304 -- next to the import file
+		return fmt.Errorf("import: trim rejects: %w", err)
+	}
+	return nil
 }
 
 func appendRejects(path string, rs []reject) error {
