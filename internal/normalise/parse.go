@@ -45,7 +45,7 @@ type Parsed struct {
 
 const (
 	monthAlt  = `jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?`
-	techTrail = `(?:\d{3,4}p|sd|web[-. ]?dl|web[-. ]?rip|[hp]dtv|vhs[-. ]?rip|dvd[-. ]?rip|hevc|x26[45]|h\.?26[45]|xvid|mkv|mp4|mp3|subs|hcsubs)`
+	techTrail = `(?:\d{3,4}p|sd|web[-. ]?dl|web[-. ]?rip|[hp]dtv|vhs[-. ]?rip|dvd[-. ]?rip|hevc|x26[45]|h\.?26[45]|avc|xvid|divx|avi|mkv|mp4|mp3|subs|hcsubs)`
 )
 
 var (
