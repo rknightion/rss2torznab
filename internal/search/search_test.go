@@ -409,3 +409,22 @@ func TestParseEp(t *testing.T) {
 		}
 	}
 }
+
+// Every q word becomes an AND'd LIKE term, and SQLite caps expression depth, so a long q must be
+// cut down rather than reach SQL whole.
+func TestLongQueryIsBounded(t *testing.T) {
+	s := newSearcher(t, nil, search.Options{},
+		searchtest.Spec{ID: 1, Name: "alpha show", Season: I(1), Ep: I(1), Forms: std})
+	var distinct []string
+	for i := range 3000 {
+		distinct = append(distinct, fmt.Sprintf("w%d", i))
+	}
+	if r := do(t, s, search.Params{Q: strings.Join(distinct, " ")}); len(r.Items) != 0 {
+		t.Errorf("distinct words: %v, want none", brief(r))
+	}
+	// Repeated words add nothing, so they are dropped rather than counted against the cap.
+	r := do(t, s, search.Params{Q: strings.Repeat("alpha show ", 3000)})
+	if got := brief(r); !slices.Equal(got, []string{"1:standard"}) {
+		t.Errorf("repeated words: %v, want [1:standard]", got)
+	}
+}

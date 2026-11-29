@@ -71,6 +71,70 @@ func TestConcurrentRequestsAreSpaced(t *testing.T) {
 	}
 }
 
+// slowStore stalls its first save until released, as a busy single-writer database does.
+type slowStore struct {
+	*testutil.MemGateStore
+	once    sync.Once
+	inSave  chan struct{}
+	release chan struct{}
+	clk     *testutil.FakeClock
+	stall   time.Duration
+}
+
+func (s *slowStore) SaveGate(ctx context.Context, st ratelimit.GateState) error {
+	s.once.Do(func() {
+		close(s.inSave)
+		<-s.release
+		s.clk.Advance(s.stall)
+	})
+	return s.MemGateStore.SaveGate(ctx, st)
+}
+
+// A slow save must not shorten the gap: the next send is measured from when the earlier request
+// left the gate, after its state was persisted.
+func TestSlowSaveDoesNotShortenGap(t *testing.T) {
+	clk := testutil.NewFakeClock(t0)
+	st := &slowStore{MemGateStore: &testutil.MemGateStore{}, inSave: make(chan struct{}), release: make(chan struct{}), clk: clk, stall: 12 * time.Second}
+	g, err := ratelimit.New(context.Background(), gap, clk, st, "fp", ratelimit.WithRand(func() float64 { return 0 }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	sent := map[string]time.Time{}
+	acquire := func(name string, done chan<- struct{}) {
+		if err := g.Acquire(context.Background(), 0); err != nil {
+			t.Error(err)
+		}
+		mu.Lock()
+		sent[name] = clk.Now()
+		mu.Unlock()
+		close(done)
+	}
+	doneA, doneB := make(chan struct{}), make(chan struct{})
+	go acquire("a", doneA)
+	<-st.inSave // A has stamped and is stuck persisting
+	go acquire("b", doneB)
+	time.Sleep(50 * time.Millisecond) // B is blocked on the gate's lock, which A holds while saving
+	close(st.release)                 // the save returns 12 s later, past B's slot
+	<-doneA
+	deadline := time.Now().Add(10 * time.Second)
+	for done := false; !done; {
+		select {
+		case <-doneB:
+			done = true
+		default:
+			if time.Now().After(deadline) {
+				t.Fatal("B never left the gate")
+			}
+			time.Sleep(5 * time.Millisecond)
+			clk.Advance(time.Second)
+		}
+	}
+	if d := sent["b"].Sub(sent["a"]); d < gap {
+		t.Fatalf("B left %s after A, want at least %s", d, gap)
+	}
+}
+
 func TestPersistedLastRequestDelaysFirstRequest(t *testing.T) {
 	clk := testutil.NewFakeClock(t0)
 	st := &testutil.MemGateStore{}

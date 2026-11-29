@@ -510,6 +510,7 @@ func TestErrors(t *testing.T) {
 		{"bad season", api("t=tvsearch&season=abc"), 201},
 		{"bad ep", api("t=tvsearch&season=1&ep=x"), 201},
 		{"bad tvdbid", api("t=tvsearch&tvdbid=x"), 201},
+		{"q over 512 bytes", api("t=search&q=" + strings.Repeat("a", 513)), 201},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rec := h.get(c.path)
@@ -752,4 +753,13 @@ var testTypes = map[string]int{
 	"SD": search.CatSD, "SD Pack": search.CatSD,
 	"HD720p": search.CatHD, "HD720p Pack": search.CatHD, "HD1080p": search.CatHD, "HD1080p Pack": search.CatHD,
 	"HD2160p": search.CatUHD, "HD2160p Pack": search.CatUHD,
+}
+
+func TestQAtTheLimitIsServed(t *testing.T) {
+	h := newHarness(t, false)
+	rec := h.get(api("t=search&q=" + strings.Repeat("a", 512)))
+	var e errDoc
+	if rec.Code != 200 || xml.Unmarshal(rec.Body.Bytes(), &e) == nil && e.Code != 0 {
+		t.Fatalf("status %d, error %+v", rec.Code, e)
+	}
 }

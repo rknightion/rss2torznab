@@ -55,7 +55,13 @@ func NewClient(g *ratelimit.Gate, o Options) *Client {
 	c.reqs, _ = otel.Meter("github.com/rknightion/rss2torznab/internal/tracker").Int64Counter("rss2torznab.tracker.requests",
 		metric.WithDescription("Requests sent to the tracker, by purpose and reply class"))
 	if c.hc == nil {
-		c.hc = &http.Client{}
+		// A private transport with keep-alives off: every request is a fresh connection. On a reused
+		// HTTP/1.1 connection net/http silently resends an idempotent GET once when the server closes
+		// without replying, and that second send would skip the gate. A client the caller supplies
+		// (tests) keeps its own transport.
+		tr := http.DefaultTransport.(*http.Transport).Clone()
+		tr.DisableKeepAlives = true
+		c.hc = &http.Client{Transport: tr}
 	}
 	c.hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	c.hc.Jar = nil
