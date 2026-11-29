@@ -1,0 +1,23 @@
+# rss2torznab
+
+A self-hosted cache that turns one tracker's RSS feed into a searchable Torznab indexer. It polls the
+feed slowly, stores every item in SQLite, rewrites titles into scene-style names Sonarr parses, and
+answers Torznab queries from the store. It is the only thing that sends requests to the tracker.
+
+## Rules for changes
+
+- `just` is the task surface: `just test`, `just lint`, `just build`, `just vuln`, `just image`.
+  No Makefile and no `scripts/*.sh` runner.
+- Land every change by pull request. The required checks are `ci-success` and `pr-metadata-success`.
+- Every GitHub Action is pinned by commit SHA and must be on the fleet allowlist.
+- **Nothing private in this repository.** No tracker name, host, feed id, key, passkey, cookie,
+  username, private hostname or path, private issue number, or page captured from a logged-in
+  site. Fixtures are synthetic: hosts are `*.example.invalid`, keys are `PLACEHOLDERKEY`.
+  `just hygiene` checks the tree against a private pattern list kept outside the repository.
+- **No code sends a request to a tracker except `internal/tracker`.** Every tracker request goes
+  through its gate (minimum gap, persisted block-until, backoff). Never add a crawler, a detail-page
+  fetch or an API call to a tracker.
+- The request-rate floors (feed interval at least 30 minutes, request gap at least 2 seconds) are
+  enforced in code and must stay enforced.
+- Site-specific values (category map, title rules, release group) live in the deployment's config
+  file, never in code or examples.
