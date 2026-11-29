@@ -370,3 +370,20 @@ func TestGateTimesKeepSubsecondPrecision(t *testing.T) {
 		t.Fatalf("restored %s / %s, want %s", g.LastRequestAt, g.BlockedUntil, at)
 	}
 }
+
+func TestFeedStateTimesKeepSubsecondPrecision(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	at := t0.Add(900 * time.Millisecond)
+	in := FeedState{Feed: "latest", NextPollAt: at.Add(30 * time.Minute), LastAttemptAt: at, LastSuccessAt: at.Add(-time.Minute)}
+	if err := s.SaveFeedState(ctx, in); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.FeedState(ctx, "latest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.NextPollAt.Equal(in.NextPollAt) || !got.LastAttemptAt.Equal(in.LastAttemptAt) || !got.LastSuccessAt.Equal(in.LastSuccessAt) {
+		t.Fatalf("restored %s / %s / %s, want %s / %s / %s", got.NextPollAt, got.LastAttemptAt, got.LastSuccessAt, in.NextPollAt, in.LastAttemptAt, in.LastSuccessAt)
+	}
+}

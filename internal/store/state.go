@@ -36,7 +36,7 @@ func (s *Store) FeedState(ctx context.Context, feed string) (FeedState, error) {
 	if err != nil {
 		return st, fmt.Errorf("feed state: %w", err)
 	}
-	st.NextPollAt, st.LastAttemptAt, st.LastSuccessAt = fromUnix(next), fromUnix(att), fromUnix(succ)
+	st.NextPollAt, st.LastAttemptAt, st.LastSuccessAt = fromUnixNano(next), fromUnixNano(att), fromUnixNano(succ)
 	if err := json.Unmarshal([]byte(ids), &st.LastIDs); err != nil {
 		return st, fmt.Errorf("feed state ids: %w", err)
 	}
@@ -57,7 +57,7 @@ func (s *Store) SaveFeedState(ctx context.Context, st FeedState) error {
  last_attempt_at = excluded.last_attempt_at, last_success_at = excluded.last_success_at,
  max_torrent_id = excluded.max_torrent_id, last_ids = excluded.last_ids, last_status = excluded.last_status,
  failures = excluded.failures`,
-		st.Feed, unix(st.NextPollAt), unix(st.LastAttemptAt), unix(st.LastSuccessAt), st.MaxTorrentID, string(ids), st.LastStatus, st.Failures)
+		st.Feed, unixNano(st.NextPollAt), unixNano(st.LastAttemptAt), unixNano(st.LastSuccessAt), st.MaxTorrentID, string(ids), st.LastStatus, st.Failures)
 	if err != nil {
 		return fmt.Errorf("save feed state: %w", err)
 	}
@@ -256,8 +256,8 @@ func replaceCatalogueTx(ctx context.Context, tx *sql.Tx, series []Series, at tim
 	return nil
 }
 
-// Gate times are stored in nanoseconds: the request gap is enforced across restarts from
-// last_request_at, so whole seconds would let a restart shorten it by up to a second.
+// Gate and feed schedule times are stored in nanoseconds: the request gap and completion-based
+// deadlines are enforced across restarts, so whole seconds would shorten them by up to a second.
 func unixNano(t time.Time) any {
 	if t.IsZero() {
 		return nil
