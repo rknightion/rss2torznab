@@ -21,3 +21,7 @@ answers Torznab queries from the store. It is the only thing that sends requests
   enforced in code and must stay enforced.
 - Site-specific values (category map, title rules, release group) live in the deployment's config
   file, never in code or examples.
+- Telemetry is schema-first. Every custom metric and attribute is defined in the Weaver registry
+  in `telemetry/registry`; code uses the generated names in `internal/telemetry/semconv`, never a
+  string literal. Edit the registry, run `just semconv` (needs Docker) and commit the generated
+  files; CI runs `just semconv-check`. Metric attributes stay bounded enums or configured names.

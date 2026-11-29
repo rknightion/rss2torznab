@@ -18,7 +18,6 @@ import (
 	"syscall"
 	"time"
 
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/rknightion/rss2torznab/internal/adapter"
@@ -33,6 +32,7 @@ import (
 	"github.com/rknightion/rss2torznab/internal/search"
 	"github.com/rknightion/rss2torznab/internal/store"
 	"github.com/rknightion/rss2torznab/internal/telemetry"
+	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
 	"github.com/rknightion/rss2torznab/internal/torznab"
 	"github.com/rknightion/rss2torznab/internal/tracker"
 )
@@ -271,7 +271,7 @@ func (r renderer) Render(rel model.Release, _ model.Keys, form model.FormSet, na
 		return "", false
 	}
 	for _, f := range p.Defaulted {
-		r.m.defaulted.Add(context.Background(), 1, metric.WithAttributes(attribute.String("field", f)))
+		r.m.defaulted.Add(context.Background(), 1, metric.WithAttributes(semconv.NormaliseFieldKey.String(f)))
 	}
 	return normalise.Render(p, form, name)
 }
@@ -328,13 +328,14 @@ type metrics struct {
 func newMetrics(st *store.Store, gate *ratelimit.Gate, cat *catalogue.Catalogue) *metrics {
 	mt := telemetry.Meter("cmd")
 	m := &metrics{}
-	m.queries, _ = mt.Int64Counter("rss2torznab.torznab.queries", metric.WithDescription("Torznab queries by t and result"))
-	m.downloads, _ = mt.Int64Counter("rss2torznab.downloads", metric.WithDescription("Torrent downloads by result"))
-	m.fallback, _ = mt.Int64Counter("rss2torznab.normalise.fallback", metric.WithDescription("Titles served raw because the normaliser could not place them"))
-	m.defaulted, _ = mt.Int64Counter("rss2torznab.normalise.defaulted", metric.WithDescription("Rendered titles with a field filled by default"))
-	releases, _ := mt.Int64ObservableGauge("rss2torznab.releases", metric.WithDescription("Releases in the store"))
-	blocked, _ := mt.Float64ObservableGauge("rss2torznab.gate.blocked", metric.WithUnit("s"), metric.WithDescription("Seconds until the site gate unblocks"))
-	series, _ := mt.Int64ObservableGauge("rss2torznab.catalogue.series", metric.WithDescription("Series in the Sonarr catalogue"))
+	// Instrument creation only fails on an invalid name, which these are not.
+	m.queries, _ = mt.Int64Counter(semconv.TorznabQueriesName, metric.WithUnit(semconv.TorznabQueriesUnit), metric.WithDescription(semconv.TorznabQueriesDescription))
+	m.downloads, _ = mt.Int64Counter(semconv.DownloadsName, metric.WithUnit(semconv.DownloadsUnit), metric.WithDescription(semconv.DownloadsDescription))
+	m.fallback, _ = mt.Int64Counter(semconv.NormaliseFallbackName, metric.WithUnit(semconv.NormaliseFallbackUnit), metric.WithDescription(semconv.NormaliseFallbackDescription))
+	m.defaulted, _ = mt.Int64Counter(semconv.NormaliseDefaultedName, metric.WithUnit(semconv.NormaliseDefaultedUnit), metric.WithDescription(semconv.NormaliseDefaultedDescription))
+	releases, _ := mt.Int64ObservableGauge(semconv.ReleasesName, metric.WithUnit(semconv.ReleasesUnit), metric.WithDescription(semconv.ReleasesDescription))
+	blocked, _ := mt.Float64ObservableGauge(semconv.GateBlockedName, metric.WithUnit(semconv.GateBlockedUnit), metric.WithDescription(semconv.GateBlockedDescription))
+	series, _ := mt.Int64ObservableGauge(semconv.CatalogueSeriesName, metric.WithUnit(semconv.CatalogueSeriesUnit), metric.WithDescription(semconv.CatalogueSeriesDescription))
 	_, _ = mt.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
 		if n, err := st.Count(ctx); err == nil {
 			o.ObserveInt64(releases, int64(n))
@@ -349,11 +350,11 @@ func newMetrics(st *store.Store, gate *ratelimit.Gate, cat *catalogue.Catalogue)
 }
 
 func (m *metrics) Query(t, result string) {
-	m.queries.Add(context.Background(), 1, metric.WithAttributes(attribute.String("t", t), attribute.String("result", result)))
+	m.queries.Add(context.Background(), 1, metric.WithAttributes(semconv.TorznabFunctionKey.String(t), semconv.TorznabResultKey.String(result)))
 }
 
 func (m *metrics) Download(result string) {
-	m.downloads.Add(context.Background(), 1, metric.WithAttributes(attribute.String("result", result)))
+	m.downloads.Add(context.Background(), 1, metric.WithAttributes(semconv.DownloadResultKey.String(result)))
 }
 
 type backuper interface {

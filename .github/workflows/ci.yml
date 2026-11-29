@@ -32,6 +32,7 @@ jobs:
       - run: |
           just fmt-check </dev/null
           just tidy-check </dev/null
+          just semconv-check </dev/null
           just test </dev/null
           just build </dev/null
 

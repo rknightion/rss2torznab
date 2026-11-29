@@ -18,6 +18,7 @@ import (
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/ratelimit"
 	"github.com/rknightion/rss2torznab/internal/store"
+	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
 	"github.com/rknightion/rss2torznab/internal/tracker"
 )
 
@@ -95,15 +96,15 @@ func New(cfg Config) *Poller {
 	}
 	m := otel.Meter("github.com/rknightion/rss2torznab/internal/poller")
 	// Instrument creation only fails on an invalid name, which these are not.
-	p.polls, _ = m.Int64Counter("rss2torznab.polls", metric.WithDescription("Feed poll attempts by result"))
-	p.items, _ = m.Int64Counter("rss2torznab.items", metric.WithDescription("Feed items by store outcome"))
-	p.gaps, _ = m.Int64Counter("rss2torznab.gaps", metric.WithDescription("Possible missed windows between polls"))
-	p.windowHrs, _ = m.Float64Gauge("rss2torznab.feed.window", metric.WithUnit("h"), metric.WithDescription("Hours of uploads one feed reply spans"))
-	p.age, _ = m.Float64ObservableGauge("rss2torznab.feed.last_success_age", metric.WithUnit("s"), metric.WithDescription("Seconds since the last good poll"))
+	p.polls, _ = m.Int64Counter(semconv.PollsName, metric.WithUnit(semconv.PollsUnit), metric.WithDescription(semconv.PollsDescription))
+	p.items, _ = m.Int64Counter(semconv.ItemsName, metric.WithUnit(semconv.ItemsUnit), metric.WithDescription(semconv.ItemsDescription))
+	p.gaps, _ = m.Int64Counter(semconv.GapsName, metric.WithUnit(semconv.GapsUnit), metric.WithDescription(semconv.GapsDescription))
+	p.windowHrs, _ = m.Float64Gauge(semconv.FeedWindowName, metric.WithUnit(semconv.FeedWindowUnit), metric.WithDescription(semconv.FeedWindowDescription))
+	p.age, _ = m.Float64ObservableGauge(semconv.FeedLastSuccessAgeName, metric.WithUnit(semconv.FeedLastSuccessAgeUnit), metric.WithDescription(semconv.FeedLastSuccessAgeDescription))
 	return p
 }
 
-func (p *Poller) feedAttr() attribute.KeyValue { return attribute.String("feed", p.cfg.Feed.Name) }
+func (p *Poller) feedAttr() attribute.KeyValue { return semconv.FeedNameKey.String(p.cfg.Feed.Name) }
 
 // interval is max(configured interval, channel ttl, 30 minutes).
 func (p *Poller) interval() time.Duration {
@@ -226,7 +227,7 @@ func (p *Poller) poll(ctx context.Context, st store.FeedState) (store.FeedState,
 	st.LastStatus = "attempting"
 	if err := p.cfg.Store.SaveFeedState(sctx, st); err != nil {
 		p.log.Error("feed state not saved; skipping the poll", "feed", feed, "err", err)
-		p.polls.Add(sctx, 1, metric.WithAttributes(p.feedAttr(), attribute.String("result", "store_error")))
+		p.polls.Add(sctx, 1, metric.WithAttributes(p.feedAttr(), semconv.PollResultStoreError))
 		st.NextPollAt = now.Add(MinInterval)
 		return st, nil
 	}
@@ -292,7 +293,7 @@ func (p *Poller) completed(st *store.FeedState) {
 func (p *Poller) authFailed(ctx context.Context, st store.FeedState, err error) (store.FeedState, error) {
 	st.LastStatus = "auth_failed"
 	p.save(ctx, st)
-	p.polls.Add(ctx, 1, metric.WithAttributes(p.feedAttr(), attribute.String("result", "auth_failed")))
+	p.polls.Add(ctx, 1, metric.WithAttributes(p.feedAttr(), semconv.PollResultAuthFailed))
 	return st, err
 }
 
@@ -304,7 +305,7 @@ func (p *Poller) fail(ctx context.Context, st store.FeedState, status string, bl
 	delay := max(MinInterval, ratelimit.Backoff(st.Failures, p.rnd))
 	st.NextPollAt = laterOf(st.LastAttemptAt.Add(delay), blockedUntil)
 	p.save(ctx, st)
-	p.polls.Add(ctx, 1, metric.WithAttributes(p.feedAttr(), attribute.String("result", status)))
+	p.polls.Add(ctx, 1, metric.WithAttributes(p.feedAttr(), semconv.PollResultKey.String(status)))
 	p.log.Warn("feed poll failed", "feed", p.cfg.Feed.Name, "result", status, "failures", st.Failures, "next_poll_at", st.NextPollAt)
 	return st
 }
@@ -356,10 +357,10 @@ func (p *Poller) succeed(ctx context.Context, st store.FeedState, meta adapter.F
 		n    int
 	}{{"new", stats.New}, {"seen", stats.Seen}, {"renamed", stats.Renamed}, {"merged", stats.Merged}, {"filled", stats.Filled}, {"duplicate", stats.Duplicate}} {
 		if o.n > 0 {
-			p.items.Add(ctx, int64(o.n), metric.WithAttributes(p.feedAttr(), attribute.String("outcome", o.name)))
+			p.items.Add(ctx, int64(o.n), metric.WithAttributes(p.feedAttr(), semconv.FeedItemOutcomeKey.String(o.name)))
 		}
 	}
-	p.polls.Add(ctx, 1, metric.WithAttributes(p.feedAttr(), attribute.String("result", "ok")))
+	p.polls.Add(ctx, 1, metric.WithAttributes(p.feedAttr(), semconv.PollResultOk))
 
 	st.LastSuccessAt, st.LastIDs, st.LastStatus, st.Failures = now, ids, "ok", 0
 	for _, id := range ids {
