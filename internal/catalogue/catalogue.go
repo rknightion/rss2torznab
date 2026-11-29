@@ -301,11 +301,8 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 		}
 	}
 	at := c.now().UTC().Truncate(time.Second)
-	if err := c.st.ReplaceCatalogue(ctx, series, at); err != nil {
+	if err := c.st.ReplaceCatalogueAndTVDB(ctx, series, at, matches); err != nil {
 		return fmt.Errorf("refresh catalogue: store: %w", err)
-	}
-	if err := c.st.SetCatalogueTVDB(ctx, matches); err != nil {
-		return fmt.Errorf("refresh catalogue: set tvdb ids: %w", err)
 	}
 	c.matcher.Store(m)
 	c.at.Store(at.Unix())

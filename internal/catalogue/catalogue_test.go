@@ -2,6 +2,7 @@ package catalogue
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/normalise"
 	"github.com/rknightion/rss2torznab/internal/store"
+	_ "modernc.org/sqlite"
 )
 
 const testKey = "PLACEHOLDERKEY"
@@ -274,6 +276,50 @@ func TestFailedRefreshKeepsOldCatalogue(t *testing.T) {
 	}
 	if msg := err.Error(); len(msg) == 0 || strings.Contains(msg, "WRONGKEY") {
 		t.Errorf("error %q", msg)
+	}
+}
+
+func TestRefreshFailingAfterCatalogueWriteChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	var mode atomic.Int32
+	srv := sonarr(t, fixture(t), &mode)
+	path := filepath.Join(t.TempDir(), "rss2torznab.db")
+	st, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	seed(t, st, false, 1, "Harbour Lights S12E34 [1080p mp4]", nil)
+	c := New(st, srv.URL, testKey)
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := c.RefreshedAt()
+
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	if _, err := raw.ExecContext(ctx, `CREATE TRIGGER fail_tvdb BEFORE UPDATE OF tvdb_id ON releases BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	trimmed := []byte(`[{"id":1,"title":"Harbour Lights","tvdbId":1001,"seriesType":"standard"}]`)
+	c2 := New(st, sonarr(t, trimmed, &mode).URL, testKey)
+	if err := c2.Refresh(ctx); err == nil {
+		t.Fatal("refresh succeeded")
+	}
+	if series, _, err := st.Catalogue(ctx); err != nil || len(series) != 10 {
+		t.Errorf("stored catalogue is %d series, %v", len(series), err)
+	}
+	if got, _ := tvdbOf(t, st, 1); got != 1001 {
+		t.Errorf("tvdb id changed to %d", got)
+	}
+	if _, ok := c2.Matcher().Match(keysFor("Harbour Lights", "")); ok {
+		t.Error("matcher swapped despite failure")
+	}
+	if !c.RefreshedAt().Equal(before) || !c2.RefreshedAt().IsZero() {
+		t.Error("RefreshedAt moved")
 	}
 }
 

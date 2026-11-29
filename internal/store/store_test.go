@@ -179,6 +179,32 @@ func TestCatalogueTVDBNeverOverwritesImport(t *testing.T) {
 	}
 }
 
+func TestReplaceCatalogueAndTVDBIsAtomic(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	_, _ = s.UpsertFeedItems(ctx, []model.Release{rel(1, "A S01E01")}, keysFromTitle)
+	oldSeries := []Series{{TVDBID: 5, Title: "Old", SeriesType: "standard", TitlesFold: []string{" old "}}}
+	if err := s.ReplaceCatalogueAndTVDB(ctx, oldSeries, t0, map[int64]int64{1: 5}); err != nil {
+		t.Fatal(err)
+	}
+	// Make the id update fail after the catalogue statements have run.
+	if _, err := s.w.ExecContext(ctx, `CREATE TRIGGER fail_tvdb BEFORE UPDATE OF tvdb_id ON releases BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	newSeries := []Series{{TVDBID: 6, Title: "New", SeriesType: "standard", TitlesFold: []string{" new "}}}
+	if err := s.ReplaceCatalogueAndTVDB(ctx, newSeries, t0.Add(time.Hour), map[int64]int64{1: 6}); err == nil {
+		t.Fatal("expected failure")
+	}
+	got, at, err := s.Catalogue(ctx)
+	if err != nil || len(got) != 1 || got[0].TVDBID != 5 || !at.Equal(t0) {
+		t.Fatalf("catalogue changed: %+v %v %v", got, at, err)
+	}
+	h, _ := s.Get(ctx, 1)
+	if h.Release.TVDBID == nil || *h.Release.TVDBID != 5 {
+		t.Fatalf("tvdb id changed: %v", h.Release.TVDBID)
+	}
+}
+
 func TestRederiveKeysOnlyRewritesStaleRows(t *testing.T) {
 	s, _ := open(t)
 	ctx := context.Background()

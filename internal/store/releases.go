@@ -306,6 +306,13 @@ func (s *Store) SetCatalogueTVDB(ctx context.Context, matches map[int64]int64) e
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := setCatalogueTVDBTx(ctx, tx, matches); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func setCatalogueTVDBTx(ctx context.Context, tx *sql.Tx, matches map[int64]int64) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET tvdb_id = NULL, tvdb_source = '' WHERE tvdb_source = 'catalogue'`); err != nil {
 		return err
 	}
@@ -314,7 +321,7 @@ func (s *Store) SetCatalogueTVDB(ctx context.Context, matches map[int64]int64) e
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // RederiveKeys rewrites the keys of every row whose version or profile hash differs, in batches.
