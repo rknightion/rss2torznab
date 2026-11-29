@@ -232,7 +232,13 @@ func (m *Matcher) MatchUmbrella(h store.Hit) (store.UmbrellaEpisode, bool) {
 	day := dayNumber(date)
 	var cands []umbrellaEp
 	for d := day - windowAfter; d <= day+windowBefore; d++ {
-		cands = append(cands, m.umbByDay[d]...)
+		for _, c := range m.umbByDay[d] {
+			// A release that already carries an umbrella id keeps it: only that series' episodes compete.
+			if id := h.Release.TVDBID; id != nil && c.ep.TVDBID != *id {
+				continue
+			}
+			cands = append(cands, c)
+		}
 	}
 	return matchEpisode(significant(h.Keys.NameFold), date, cands)
 }

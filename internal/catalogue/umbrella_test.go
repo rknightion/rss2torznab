@@ -298,3 +298,31 @@ func TestRefreshLoadsUmbrellaEpisodes(t *testing.T) {
 		t.Fatal("umbrella match with no umbrella series configured")
 	}
 }
+
+// A release that already carries one umbrella series' TVDB id (from an import) is matched only
+// against that series' episodes, so a better title match in another umbrella series never
+// overrides the imported id or ties it away.
+func TestMatchUmbrellaKeepsTheCarriedUmbrellaID(t *testing.T) {
+	eps := []store.UmbrellaEpisode{
+		uep(ch5Docs, 2026, 62, "2026-11-28", "Raising the Royals: The Nannies Who Changed the Monarchy"),
+		uep(ch4Docs, 2026, 5, "2026-11-28", "The Nannies Who Shaped the Monarchy"),
+	}
+	m := NewUmbrellaMatcher(umbrellaSeries(), []int64{ch5Docs, ch4Docs}, eps)
+	pub := time.Date(2026, 11, 28, 21, 0, 0, 0, time.UTC)
+	five, four := ch5Docs, ch4Docs
+	for _, tt := range []struct {
+		name    string
+		carried *int64
+		wantID  int64
+		wantEp  int
+	}{
+		{"no id: the better title wins", nil, ch4Docs, 5},
+		{"carries channel 5: only channel 5 episodes", &five, ch5Docs, 62},
+		{"carries channel 4: only channel 4 episodes", &four, ch4Docs, 5},
+	} {
+		got, ok := m.MatchUmbrella(hitOf("The Nannies Who Shaped the Monarchy", "2026-11-28", pub, tt.carried))
+		if !ok || got.TVDBID != tt.wantID || got.Episode != tt.wantEp {
+			t.Errorf("%s: got %+v, %v; want %d E%d", tt.name, got, ok, tt.wantID, tt.wantEp)
+		}
+	}
+}
