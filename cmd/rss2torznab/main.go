@@ -17,7 +17,8 @@ var (
 // subcommands maps each subcommand to its entry point. A subcommand that is not built yet is
 // absent, and dispatch reports it as not implemented.
 var subcommands = map[string]func(args []string) int{
-	"version": runVersion,
+	"version":     runVersion,
+	"healthcheck": runHealthcheck,
 }
 
 // known lists every subcommand the design defines, built or not.
