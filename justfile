@@ -10,7 +10,7 @@ govulncheck_version := "v1.10.0"
 golangci_lint_dir := tools_dir + "/golangci-lint-" + golangci_lint_version
 # renovate: datasource=docker depName=otel/weaver
 weaver_version := "v0.28.0@sha256:5857bb81d8cc7ed608cdcae37c4b459eb020f21dd4acade35f7933cd6762fbcc"
-weaver := "docker run --rm -u $(id -u):$(id -g) -v " + justfile_directory() + ":/src -w /src/telemetry otel/weaver:" + weaver_version
+weaver := "docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v " + justfile_directory() + ":/src -w /src/telemetry otel/weaver:" + weaver_version
 
 default:
     @just --list
