@@ -334,6 +334,8 @@ func TestOnlyAllowedPackagesImportNetHTTP(t *testing.T) {
 	allowed := map[string]bool{
 		mod + "internal/tracker": true, mod + "internal/torznab": true, mod + "internal/catalogue": true,
 		mod + "internal/telemetry": true, mod + "cmd/rss2torznab": true,
+		// Serves only: TestInterfaceOnlyServesHTTP in the package refuses every client-side name.
+		mod + "internal/webui": true,
 	}
 	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 		f := strings.Fields(line)
@@ -342,7 +344,7 @@ func TestOnlyAllowedPackagesImportNetHTTP(t *testing.T) {
 		}
 		for _, imp := range f[1:] {
 			if imp == "net/http" || strings.HasPrefix(imp, "net/http/") {
-				t.Errorf("%s imports %s; only the tracker, torznab, catalogue, telemetry and the command may", f[0], imp)
+				t.Errorf("%s imports %s; only the tracker, torznab, catalogue, telemetry, webui and the command may", f[0], imp)
 			}
 		}
 	}
