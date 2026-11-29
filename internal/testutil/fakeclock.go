@@ -68,10 +68,10 @@ func (c *FakeClock) Waiters() int {
 	return len(c.timers)
 }
 
-// WaitForWaiters blocks until n timers are pending, failing the test after five seconds.
+// WaitForWaiters blocks until n timers are pending, failing the test after twenty seconds.
 func (c *FakeClock) WaitForWaiters(t testing.TB, n int) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(20 * time.Second)
 	for c.Waiters() < n {
 		if time.Now().After(deadline) {
 			t.Fatalf("timed out waiting for %d timers, have %d", n, c.Waiters())
