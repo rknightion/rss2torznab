@@ -1,0 +1,240 @@
+package tracker
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/rknightion/rss2torznab/internal/ratelimit"
+)
+
+// Body caps and default timeouts.
+const (
+	PollBodyCap     = 5 << 20
+	DownloadBodyCap = 10 << 20
+
+	DefaultPollTimeout  = 30 * time.Second
+	DefaultFetchTimeout = 20 * time.Second
+)
+
+// Options configure a Client.
+type Options struct {
+	UserAgent    string
+	FetchTimeout time.Duration // download timeout; DefaultFetchTimeout if zero
+	PollTimeout  time.Duration // feed timeout; DefaultPollTimeout if zero
+	Clock        ratelimit.Clock
+	// HTTPClient replaces the default client in tests. It must not follow redirects.
+	HTTPClient *http.Client
+}
+
+// Client is the only HTTP client for the site. Every request goes through the gate.
+type Client struct {
+	gate *ratelimit.Gate
+	hc   *http.Client
+	clk  ratelimit.Clock
+	ua   string
+	poll time.Duration
+	dl   time.Duration
+}
+
+// NewClient builds a Client. It sends no cookies and never follows a redirect.
+func NewClient(g *ratelimit.Gate, o Options) *Client {
+	c := &Client{gate: g, hc: o.HTTPClient, clk: o.Clock, ua: o.UserAgent, poll: o.PollTimeout, dl: o.FetchTimeout}
+	if c.hc == nil {
+		c.hc = &http.Client{}
+	}
+	c.hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	c.hc.Jar = nil
+	if c.clk == nil {
+		c.clk = ratelimit.SystemClock{}
+	}
+	if c.poll == 0 {
+		c.poll = DefaultPollTimeout
+	}
+	if c.dl == 0 {
+		c.dl = DefaultFetchTimeout
+	}
+	return c
+}
+
+// Do sends one GET through the gate and classifies the reply.
+//
+// It returns an error only when no classified reply exists: *ErrBlocked, *ErrAuthFailed or
+// *ErrWaitTooLong (nothing was sent), the context's error, or a failure to persist the gate. Every
+// reply, including timeouts and connection errors, comes back as a Response with its Class and a
+// nil error; the caller switches on Class. Do applies the gate effect of each class itself, and no
+// error or log line carries the URL.
+//
+// maxWait 0 waits as long as the gate needs. accept decides whether a 200 body is what the caller
+// wanted; a rejected body is a block page. A nil accept accepts every 200.
+func (c *Client) Do(ctx context.Context, p Purpose, url string, maxWait time.Duration, accept func([]byte) error) (Response, error) {
+	if err := c.gate.Acquire(ctx, maxWait); err != nil {
+		return Response{}, refusal(p, err)
+	}
+	start := c.clk.Now()
+	began := time.Now()
+
+	timeout, bodyCap := c.poll, int64(PollBodyCap)
+	if p == PurposeDownload {
+		timeout, bodyCap = c.dl, DownloadBodyCap
+	}
+	rctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	resp, truncated, ok := c.fetch(rctx, url, bodyCap)
+	if !ok {
+		if ctx.Err() != nil { // the caller gave up; that says nothing about the site
+			return Response{}, ctx.Err()
+		}
+		resp.Class = ClassTransient
+	} else {
+		resp.Class = c.classify(p, resp, truncated, accept)
+		c.applyGateEffect(ctx, resp)
+	}
+	slog.Default().LogAttrs(ctx, slog.LevelInfo, "tracker request",
+		slog.String("purpose", p.String()),
+		slog.Time("start", start),
+		slog.String("class", resp.Class.String()),
+		slog.Int("status", resp.Status),
+		slog.Duration("duration", time.Since(began)))
+	return resp, nil
+}
+
+// refusal turns a gate refusal into the tracker's error types. Anything else passes through; none
+// of them carries a URL.
+func refusal(p Purpose, err error) error {
+	var be *ratelimit.BlockedError
+	var wt *ratelimit.WaitTooLongError
+	var af *ratelimit.AuthFailedError
+	switch {
+	case errors.As(err, &be):
+		return &ErrBlocked{Until: be.Until, Reason: be.Reason}
+	case errors.As(err, &wt):
+		return &ErrWaitTooLong{ExpectedStart: wt.ExpectedStart}
+	case errors.As(err, &af):
+		return &ErrAuthFailed{}
+	}
+	return fmt.Errorf("tracker %s: %w", p, err)
+}
+
+// fetch sends the request. ok is false on any transport failure; its error text is dropped, because
+// the standard library puts the URL in it. truncated means the body passed bodyCap.
+func (c *Client) fetch(ctx context.Context, url string, bodyCap int64) (resp Response, truncated, ok bool) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return Response{}, false, false
+	}
+	req.Header.Set("User-Agent", c.ua)
+	res, err := c.hc.Do(req) // #nosec G107 G704 -- the URL is built by the adapter from config
+	if err != nil {
+		return Response{}, false, false
+	}
+	defer func() { _ = res.Body.Close() }()
+	resp = Response{Status: res.StatusCode, Header: res.Header}
+	body, err := io.ReadAll(io.LimitReader(res.Body, bodyCap+1))
+	if err != nil {
+		return resp, false, false
+	}
+	if int64(len(body)) > bodyCap {
+		body, truncated = body[:bodyCap], true
+	}
+	resp.Body = body
+	return resp, truncated, true
+}
+
+var challengeMarkers = [][]byte{[]byte("cf-chl"), []byte("Attention Required"), []byte("error code: 1020"), []byte("challenge-platform")}
+
+func fromCloudflare(h http.Header) bool {
+	return strings.EqualFold(strings.TrimSpace(h.Get("Server")), "cloudflare")
+}
+
+func isChallenge(r Response) bool {
+	if !fromCloudflare(r.Header) {
+		return false
+	}
+	if r.Header.Get("Cf-Mitigated") != "" {
+		return true
+	}
+	for _, m := range challengeMarkers {
+		if bytes.Contains(r.Body, m) {
+			return true
+		}
+	}
+	return false
+}
+
+// classify applies the design's classification table.
+func (c *Client) classify(p Purpose, r Response, truncated bool, accept func([]byte) error) Class {
+	s := r.Status
+	switch {
+	case s >= 300 && s < 400:
+		return ClassBlockPage
+	case (s == 403 || s == 429 || s == 503) && isChallenge(r):
+		return ClassChallenge
+	case s == http.StatusUnauthorized:
+		return ClassAuthFailed
+	case s == http.StatusForbidden:
+		if fromCloudflare(r.Header) {
+			return ClassError // Cloudflare's own refusal without a challenge marker: back off, do not latch
+		}
+		return ClassAuthFailed
+	case s == http.StatusNotFound || s == http.StatusGone:
+		if p == PurposeDownload {
+			return ClassGone
+		}
+		return ClassAuthFailed // a feed that stops existing means a revoked key or a deleted feed
+	case s == http.StatusTooManyRequests:
+		return ClassRateLimited
+	case s >= 400 && s < 500:
+		return ClassError
+	case s >= 500:
+		return ClassTransient
+	case s == http.StatusOK:
+		if truncated || (accept != nil && accept(r.Body) != nil) {
+			return ClassBlockPage
+		}
+		return ClassOK
+	}
+	return ClassBlockPage // 1xx and other 2xx are not a reply we know how to use
+}
+
+// retryAfter reads a Retry-After header as seconds or an HTTP date; zero if absent or unusable.
+func (c *Client) retryAfter(h http.Header) time.Duration {
+	v := strings.TrimSpace(h.Get("Retry-After"))
+	if v == "" {
+		return 0
+	}
+	if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+		if n <= 0 {
+			return 0
+		}
+		return time.Duration(min(n, int64(ratelimit.MaxRetryAfter/time.Second))) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil {
+		return t.Sub(c.clk.Now())
+	}
+	return 0
+}
+
+func (c *Client) applyGateEffect(ctx context.Context, r Response) {
+	switch r.Class {
+	case ClassOK:
+		c.gate.Success(ctx)
+	case ClassBlockPage, ClassChallenge, ClassError:
+		c.gate.Fail(ctx, r.Class.String())
+	case ClassRateLimited:
+		c.gate.RateLimited(ctx, c.retryAfter(r.Header))
+	case ClassAuthFailed:
+		slog.Default().ErrorContext(ctx, "tracker rejected the credentials; all requests stop until the config changes", "status", r.Status)
+		c.gate.AuthFail(ctx)
+	case ClassGone, ClassTransient:
+		// no gate effect
+	}
+}
