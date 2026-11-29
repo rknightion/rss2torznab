@@ -25,6 +25,7 @@ site:
   types:                       # site types as they appear in the feed, and their Torznab category
     - {name: SD, category: 5030}
     - {name: HD1080p, category: 5040}
+    - {name: SD Pack, category: 5030, pack: true}   # pack: true marks a season-pack type
 
 feeds:
   - name: latest

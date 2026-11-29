@@ -19,6 +19,7 @@ type Profile struct {
 	PartAsEpisode   bool     // render "Part N" without a season as S01E{N}
 	FlagLabels      string   // "unknown", "trusted" or "swapped"
 	DailyCategories []string // site category names whose undated-by-episode releases are daily only
+	PackTypes       []string // site type names flagged pack in the configuration
 	Hash            string   // sha256 of the fields above, stored with the keys
 }
 
@@ -40,6 +41,11 @@ func ProfileFromConfig(site config.Site) (Profile, error) {
 	for _, c := range site.CountryTags {
 		if c = strings.ToUpper(strings.TrimSpace(c)); c != "" {
 			p.CountryTags = append(p.CountryTags, c)
+		}
+	}
+	for _, t := range site.Types {
+		if t.Pack {
+			p.PackTypes = append(p.PackTypes, strings.TrimSpace(t.Name))
 		}
 	}
 	p.Hash = p.hash()
@@ -65,12 +71,27 @@ func (p Profile) hash() string {
 	for _, c := range p.DailyCategories {
 		put(strings.ToLower(c))
 	}
+	put(strconv.Itoa(len(p.PackTypes)))
+	for _, t := range p.PackTypes {
+		put(strings.ToLower(t))
+	}
 	return hex.EncodeToString(h.Sum(nil))
 }
 
 func (p Profile) hasCountry(code string) bool {
 	for _, c := range p.CountryTags {
 		if strings.EqualFold(c, code) {
+			return true
+		}
+	}
+	return false
+}
+
+// isPackType reports whether the site type is flagged as a season-pack type in the configuration.
+func (p Profile) isPackType(name string) bool {
+	name = strings.TrimSpace(name)
+	for _, t := range p.PackTypes {
+		if strings.EqualFold(t, name) {
 			return true
 		}
 	}

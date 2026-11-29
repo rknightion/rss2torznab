@@ -28,7 +28,7 @@ A value below a floor stops start-up with an error naming the key.
 | `site.flag_labels` | `unknown` | unknown, trusted or swapped | |
 | `site.categories` | required | `{id, name}` as named in the feed | |
 | `site.exclude_categories` | none | site category ids never served | |
-| `site.types` | required | `{name, category}`, category 5030, 5040 or 5045 | |
+| `site.types` | required | `{name, category, pack}`, category 5030, 5040 or 5045; `pack: true` (default false) marks a season-pack type | |
 | `feeds` | required | `{name, id, interval (2h, at least 30m), jitter (10m)}` | |
 | `torznab.seeders`, `torznab.peers` | `1` | reported for feed items | |
 | `download.wait_max` | `70s` | at most `70s` | |

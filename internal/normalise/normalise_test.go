@@ -19,6 +19,12 @@ func testProfile(t testing.TB, mod func(*config.Site)) Profile {
 		CountryTags:     []string{"AU", "NZ", "CA", "IE", "US"},
 		DailyCategories: []string{"News", "Soaps", "Sport", "Current Affairs", "Entertainment"},
 		FlagLabels:      "unknown",
+		Types: []config.SiteType{
+			{Name: "SD", Category: 5030}, {Name: "SD Pack", Category: 5030, Pack: true},
+			{Name: "HD720p", Category: 5040}, {Name: "HD720p Pack", Category: 5040, Pack: true},
+			{Name: "HD1080p", Category: 5040}, {Name: "HD1080p Pack", Category: 5040, Pack: true},
+			{Name: "HD2160p", Category: 5045}, {Name: "HD2160p Pack", Category: 5045, Pack: true},
+		},
 	}
 	if mod != nil {
 		mod(&site)
@@ -324,4 +330,19 @@ func FuzzRender(f *testing.F) {
 			}
 		}
 	})
+}
+
+func TestPackTypeComesFromConfig(t *testing.T) {
+	const raw = "Reef Patrol - Series 2 - Into the Fog [mp4]"
+	flagged := testProfile(t, nil)
+	plain := testProfile(t, func(s *config.Site) { s.Types = []config.SiteType{{Name: "SD Pack", Category: 5030}} })
+	if got := Parse(model.Release{RawTitle: raw, Type: "SD Pack"}, flagged); !got.IsPack {
+		t.Errorf("type flagged pack: IsPack = false, want true")
+	}
+	if got := Parse(model.Release{RawTitle: raw, Type: "SD Pack"}, plain); got.IsPack {
+		t.Errorf("type named Pack but not flagged: IsPack = true, want false (no name-suffix rule)")
+	}
+	if flagged.Hash == plain.Hash {
+		t.Errorf("profile hash ignores the pack flag")
+	}
 }

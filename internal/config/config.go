@@ -60,6 +60,7 @@ type Category struct {
 type SiteType struct {
 	Name     string `yaml:"name"`
 	Category int    `yaml:"category"`
+	Pack     bool   `yaml:"pack"` // the type holds season packs
 }
 
 // Site holds everything about the tracker site.
