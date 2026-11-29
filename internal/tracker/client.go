@@ -64,6 +64,9 @@ func NewClient(g *ratelimit.Gate, o Options) *Client {
 	return c
 }
 
+// ExpectedStart is when a request made now would leave the gate, ignoring blocks.
+func (c *Client) ExpectedStart() time.Time { return c.gate.ExpectedStart() }
+
 // Do sends one GET through the gate and classifies the reply.
 //
 // It returns an error only when no classified reply exists: *ErrBlocked, *ErrAuthFailed or

@@ -26,6 +26,12 @@ type Doer interface {
 	Do(ctx context.Context, p tracker.Purpose, url string, maxWait time.Duration, accept func([]byte) error) (tracker.Response, error)
 }
 
+// startEstimator is an optional extra on a Doer: when a request made now would leave the gate. The
+// poller uses it to make its write-ahead state conservative while a request queues.
+type startEstimator interface {
+	ExpectedStart() time.Time
+}
+
 // Store is the part of the store the poller uses.
 type Store interface {
 	FeedState(ctx context.Context, feed string) (store.FeedState, error)
@@ -208,9 +214,15 @@ func (p *Poller) poll(ctx context.Context, st store.FeedState) (store.FeedState,
 	now := p.clk.Now()
 
 	// Write-ahead: the attempt and the next poll time are committed before the request is sent,
-	// so a crash during the request or the reply cannot cause an early re-poll.
-	st.LastAttemptAt = now
-	st.NextPollAt = now.Add(p.nextInterval())
+	// so a crash during the request or the reply cannot cause an early re-poll. While the request
+	// queues in the gate it cannot leave before the gate's expected start, so the attempt is
+	// stamped no earlier than that.
+	attempt := now
+	if se, ok := p.cfg.Client.(startEstimator); ok {
+		attempt = laterOf(now, se.ExpectedStart())
+	}
+	st.LastAttemptAt = attempt
+	st.NextPollAt = attempt.Add(p.nextInterval())
 	st.LastStatus = "attempting"
 	if err := p.cfg.Store.SaveFeedState(sctx, st); err != nil {
 		p.log.Error("feed state not saved; skipping the poll", "feed", feed, "err", err)
@@ -240,11 +252,17 @@ func (p *Poller) poll(ctx context.Context, st store.FeedState) (store.FeedState,
 	case errors.As(err, &blocked):
 		return p.fail(sctx, st, "blocked", blocked.Until), nil
 	case err != nil:
+		var tooLong *tracker.ErrWaitTooLong
+		if !errors.As(err, &tooLong) {
+			p.completed(&st)
+		}
 		if ctx.Err() != nil {
-			return st, nil // shutdown cut the request short; the write-ahead state stands
+			p.save(sctx, st)
+			return st, nil // shutdown cut the request short; the floor runs from now
 		}
 		return p.fail(sctx, st, "error", time.Time{}), nil
 	}
+	p.completed(&st) // a reply came back, so a request was sent
 	switch resp.Class {
 	case tracker.ClassOK:
 		return p.succeed(sctx, st, parsed.meta, parsed.items), nil
@@ -257,6 +275,18 @@ func (p *Poller) poll(ctx context.Context, st store.FeedState) (store.FeedState,
 		}
 		return p.fail(sctx, st, resp.Class.String(), until), nil
 	}
+}
+
+// completed moves the attempt to the time the request finished and schedules the next poll from
+// it, so the floor between two requests runs from the actual request, not from before the gate
+// queue. It never moves either time earlier. Call it only when a request may have been sent.
+func (p *Poller) completed(st *store.FeedState) {
+	end := p.clk.Now()
+	if !end.After(st.LastAttemptAt) {
+		return
+	}
+	st.LastAttemptAt = end
+	st.NextPollAt = laterOf(st.NextPollAt, end.Add(p.nextInterval()))
 }
 
 func (p *Poller) authFailed(ctx context.Context, st store.FeedState, err error) (store.FeedState, error) {

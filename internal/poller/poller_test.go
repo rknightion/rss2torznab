@@ -60,6 +60,18 @@ type fakeDoer struct {
 	calls   []time.Time
 	replies []reply // consumed in order; the last repeats
 	block   func(ctx context.Context)
+	// expected is what ExpectedStart reports, the gate's queue slot; zero means now.
+	expected time.Time
+}
+
+// ExpectedStart stands in for the gate's expected start time.
+func (f *fakeDoer) ExpectedStart() time.Time {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.expected.IsZero() {
+		return f.clk.Now()
+	}
+	return f.expected
 }
 
 func (f *fakeDoer) Do(ctx context.Context, p tracker.Purpose, url string, maxWait time.Duration, accept func([]byte) error) (tracker.Response, error) {
@@ -263,6 +275,76 @@ func TestWriteAheadAndCrashMidReply(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if n := h2.doer.count(); n != 0 {
 		t.Fatalf("%d requests before last_attempt + 30 min", n)
+	}
+	h2.clk.Advance(time.Second)
+	h2.waitCalls(1)
+}
+
+// A request that queued in the gate is followed by the next poll no sooner than its completion
+// plus the floor, not the floor after the moment the poll was scheduled.
+func TestQueuedRequestFloorRunsFromCompletion(t *testing.T) {
+	const queued = 10 * time.Second
+	h := newHarness(t, nil, reply{body: feedXML(1), class: tracker.ClassOK})
+	h.cfg.Feed.Interval, h.cfg.Feed.Jitter = config.MinFeedInterval, 0
+	h.doer.expected = t0.Add(6*time.Minute + queued)
+	h.doer.block = func(ctx context.Context) {
+		select {
+		case <-h.clk.After(queued):
+		case <-ctx.Done():
+		}
+	}
+	stop, _ := h.run()
+	defer stop()
+	h.waitIdle()
+	h.clk.Advance(6 * time.Minute)
+	h.waitCalls(1)
+	h.clk.WaitForWaiters(t, 1)
+	h.clk.Advance(queued)
+	h.waitCalls(1)
+	h.waitIdle()
+	done := t0.Add(6*time.Minute + queued)
+	st := h.state()
+	if want := done.Add(config.MinFeedInterval); st.NextPollAt.Before(want) {
+		t.Fatalf("NextPollAt = %s, want no sooner than completion + 30 min = %s", st.NextPollAt, want)
+	}
+	if st.LastAttemptAt.Before(done) {
+		t.Fatalf("LastAttemptAt = %s, want no sooner than completion %s", st.LastAttemptAt, done)
+	}
+}
+
+// A crash while the request waits in the gate queue must leave a floor that runs from the
+// earliest moment the request could have been sent.
+func TestCrashDuringQueueWaitFloorRunsFromExpectedStart(t *testing.T) {
+	const queued = 10 * time.Second
+	h := newHarness(t, nil, reply{panic: true})
+	h.cfg.Feed.Interval, h.cfg.Feed.Jitter = config.MinFeedInterval, 0
+	expected := t0.Add(6*time.Minute + queued)
+	h.doer.expected = expected
+	stop, crashed := h.run()
+	defer stop()
+	h.waitIdle()
+	h.clk.Advance(6 * time.Minute)
+	h.waitCalls(1)
+	select {
+	case <-crashed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the fake tracker did not crash the poller")
+	}
+	st := h.state()
+	if st.LastAttemptAt.Before(expected) || st.NextPollAt.Before(expected.Add(config.MinFeedInterval)) {
+		t.Fatalf("write-ahead state %+v, want attempt >= %s and next poll >= %s", st, expected, expected.Add(config.MinFeedInterval))
+	}
+
+	h2 := newHarness(t, h.store, reply{body: feedXML(1), class: tracker.ClassOK})
+	h2.clk.Advance(11 * time.Minute)
+	h2.cfg.Feed.Interval, h2.cfg.Feed.Jitter = config.MinFeedInterval, 0
+	stop2, _ := h2.run()
+	defer stop2()
+	h2.waitIdle()
+	h2.clk.Advance(expected.Add(config.MinFeedInterval).Sub(h2.clk.Now()) - time.Second)
+	time.Sleep(20 * time.Millisecond)
+	if n := h2.doer.count(); n != 0 {
+		t.Fatalf("%d requests before expected start + 30 min", n)
 	}
 	h2.clk.Advance(time.Second)
 	h2.waitCalls(1)
