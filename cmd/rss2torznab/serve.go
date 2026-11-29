@@ -1,0 +1,332 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+
+	"github.com/rknightion/rss2torznab/internal/adapter"
+	"github.com/rknightion/rss2torznab/internal/adapter/unit3d"
+	"github.com/rknightion/rss2torznab/internal/catalogue"
+	"github.com/rknightion/rss2torznab/internal/config"
+	"github.com/rknightion/rss2torznab/internal/health"
+	"github.com/rknightion/rss2torznab/internal/model"
+	"github.com/rknightion/rss2torznab/internal/normalise"
+	"github.com/rknightion/rss2torznab/internal/poller"
+	"github.com/rknightion/rss2torznab/internal/ratelimit"
+	"github.com/rknightion/rss2torznab/internal/search"
+	"github.com/rknightion/rss2torznab/internal/store"
+	"github.com/rknightion/rss2torznab/internal/telemetry"
+	"github.com/rknightion/rss2torznab/internal/torznab"
+	"github.com/rknightion/rss2torznab/internal/tracker"
+)
+
+func init() { subcommands["serve"] = runServe }
+
+func runServe(args []string) int {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	cfgPath := fs.String("config", "", "config file (default $RSS2TORZNAB_CONFIG or /config/config.yaml)")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	cfg, err := config.Load(configPath(*cfgPath), os.LookupEnv, version)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "rss2torznab: %v\n", err)
+		return 1
+	}
+	log := newLogger(cfg)
+	slog.SetDefault(log)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := serve(ctx, cfg, log); err != nil {
+		log.Error("serve stopped", "err", err)
+		return 1
+	}
+	return 0
+}
+
+func newLogger(cfg *config.Config) *slog.Logger {
+	var lvl slog.Level
+	_ = lvl.UnmarshalText([]byte(cfg.LogLevel))
+	return slog.New(telemetry.NewRedactor(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}), cfg.Secrets()))
+}
+
+// keyFingerprint identifies the site credentials, so an auth-failed latch clears when they change.
+func keyFingerprint(c *config.Config) string {
+	h := sha256.Sum256([]byte(c.Site.BaseURL + "\n" + c.Site.RSSKey))
+	return hex.EncodeToString(h[:])
+}
+
+func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
+	shutdownOTel, err := telemetry.Setup(ctx, cfg.OTLP, version)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = shutdownOTel(context.Background()) }()
+
+	st, err := store.Open(ctx, filepath.Join(cfg.DataDir, "rss2torznab.db"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	prof, err := normalise.ProfileFromConfig(cfg.Site)
+	if err != nil {
+		return err
+	}
+	ad, err := unit3d.New(cfg.Site)
+	if err != nil {
+		return err
+	}
+	clk := ratelimit.SystemClock{}
+	gate, err := ratelimit.New(ctx, cfg.Site.MinGap.D(), clk, st, keyFingerprint(cfg))
+	if err != nil {
+		return err
+	}
+	client := tracker.NewClient(gate, tracker.Options{UserAgent: cfg.Site.UserAgent, FetchTimeout: cfg.Download.FetchTimeout.D(), Clock: clk})
+
+	var cat *catalogue.Catalogue
+	if cfg.Sonarr.URL != "" {
+		cat = catalogue.New(st, cfg.Sonarr.URL, cfg.Sonarr.APIKey)
+		if err := cat.Load(ctx); err != nil {
+			log.Warn("catalogue load failed; starting empty", "err", err)
+		}
+	}
+	m := newMetrics(st, gate, cat)
+
+	keys := func(r model.Release) model.Keys { return normalise.Parse(r, prof).Keys() }
+	enrich := func(r model.Release) model.Release {
+		if cat != nil {
+			cat.Matcher().Annotate(&r, keys(r))
+		}
+		return r
+	}
+	cats := map[string]int{}
+	for _, c := range cfg.Site.Categories {
+		cats[c.Name] = c.ID
+	}
+
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	goRun := func(name string, f func(context.Context) error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := f(runCtx); err != nil && !errors.Is(err, context.Canceled) {
+				log.Error(name+" stopped", "err", err)
+			}
+		}()
+	}
+
+	// Stored keys from an older normaliser or profile are rewritten in the background while serving.
+	goRun("rederive", func(ctx context.Context) error {
+		n, err := st.RederiveKeys(ctx, normalise.Version, prof.Hash, keys, 1000)
+		if n > 0 {
+			log.Info("search keys re-derived", "rows", n)
+		}
+		return err
+	})
+	if cat != nil {
+		goRun("catalogue", func(ctx context.Context) error { cat.Run(ctx, time.Minute, cfg.Sonarr.Refresh.D()); return nil })
+	}
+	goRun("backup", func(ctx context.Context) error { return runBackups(ctx, st, cfg, log) })
+
+	n := len(cfg.Feeds)
+	for i, f := range cfg.Feeds {
+		p := poller.New(poller.Config{
+			Feed:         adapter.FeedConfig{Name: f.Name, ID: f.ID, Interval: f.Interval.D(), Jitter: f.Jitter.D()},
+			Adapter:      ad,
+			Client:       client,
+			Store:        st,
+			Clock:        clk,
+			Keys:         keys,
+			Enrich:       enrich,
+			Categories:   cats,
+			BlockedUntil: func() time.Time { return gate.State().BlockedUntil },
+			Offset:       time.Duration(i) * f.Interval.D() / time.Duration(n),
+		})
+		goRun("poller "+f.Name, p.Run)
+	}
+
+	var catIface search.Catalogue
+	if cat != nil {
+		catIface = catalogueAdapter{cat}
+	}
+	typeCats := make(map[string]int, len(cfg.Site.Types))
+	for _, t := range cfg.Site.Types {
+		typeCats[t.Name] = t.Category
+	}
+	srch := search.New(st, normalise.Fold, renderer{prof, m}, catIface, search.Options{
+		TypeCategories:     typeCats,
+		CountryTags:        cfg.Site.CountryTags,
+		ExcludeTypes:       []string{"Radio"},
+		ExcludeCategoryIDs: cfg.Site.ExcludeCategories,
+	})
+	names := make([]string, 0, n)
+	for _, f := range cfg.Feeds {
+		names = append(names, f.Name)
+	}
+	hc := &health.Checker{Store: st, Feeds: st, FeedNames: names, Gate: st, Now: time.Now}
+	if cat != nil {
+		hc.CatalogueRefreshedAt = func(context.Context) (time.Time, error) { return cat.RefreshedAt(), nil }
+	}
+	srv := torznab.New(torznab.Config{
+		APIKey:       cfg.APIKey,
+		PublicURL:    cfg.PublicURL,
+		Seeders:      *cfg.Torznab.Seeders,
+		Peers:        *cfg.Torznab.Peers,
+		WaitMax:      cfg.Download.WaitMax.D(),
+		HasCatalogue: cat != nil,
+		Now:          time.Now,
+		Metrics:      m,
+		Logger:       log,
+	}, torznab.Deps{Search: srch, Releases: st, Fetch: client, Source: ad, Health: hc})
+
+	httpSrv := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 120 * time.Second}
+	errc := make(chan error, 1)
+	go func() { errc <- httpSrv.ListenAndServe() }()
+	log.Info("rss2torznab started", "version", version, "listen", cfg.Listen, "feeds", names, "catalogue", cat != nil)
+
+	select {
+	case <-ctx.Done():
+	case err := <-errc:
+		if !errors.Is(err, http.ErrServerClosed) {
+			cancel()
+			return err
+		}
+	}
+	log.Info("shutting down")
+	sctx, scancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer scancel()
+	_ = httpSrv.Shutdown(sctx)
+	cancel()
+	return nil
+}
+
+// runBackups writes a VACUUM INTO snapshot once a day and keeps cfg.Backup.Keep of them.
+func runBackups(ctx context.Context, st *store.Store, cfg *config.Config, log *slog.Logger) error {
+	dir := filepath.Join(cfg.DataDir, "backups")
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	for {
+		name := filepath.Join(dir, "rss2torznab-"+time.Now().UTC().Format("20060102")+".db")
+		if _, err := os.Stat(name); errors.Is(err, os.ErrNotExist) {
+			if err := st.Backup(ctx, name); err != nil {
+				log.Error("backup failed", "err", err)
+			} else {
+				log.Info("backup written", "file", filepath.Base(name))
+			}
+			pruneBackups(dir, cfg.Backup.Keep, log)
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(time.Hour):
+		}
+	}
+}
+
+func pruneBackups(dir string, keep int, log *slog.Logger) {
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	var names []string
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), "rss2torznab-") && strings.HasSuffix(e.Name(), ".db") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+	for len(names) > keep {
+		if err := os.Remove(filepath.Join(dir, names[0])); err != nil {
+			log.Warn("backup prune failed", "err", err)
+		}
+		names = names[1:]
+	}
+}
+
+// renderer adapts the normaliser to search.Renderer and counts fallbacks and defaulted fields.
+type renderer struct {
+	prof normalise.Profile
+	m    *metrics
+}
+
+func (r renderer) Render(rel model.Release, _ model.Keys, form model.FormSet, name string) (string, bool) {
+	p := normalise.Parse(rel, r.prof)
+	if !p.OK {
+		r.m.fallback.Add(context.Background(), 1)
+		return "", false
+	}
+	for _, f := range p.Defaulted {
+		r.m.defaulted.Add(context.Background(), 1, metric.WithAttributes(attribute.String("field", f)))
+	}
+	return normalise.Render(p, form, name)
+}
+
+// catalogueAdapter reads the catalogue's current matcher on every call, so a refresh takes effect.
+type catalogueAdapter struct{ c *catalogue.Catalogue }
+
+func (a catalogueAdapter) TitlesFor(id int64) []string { return a.c.Matcher().TitlesFor(id) }
+func (a catalogueAdapter) SeriesType(id int64) string  { return a.c.Matcher().SeriesType(id) }
+func (a catalogueAdapter) MatchSeriesType(k model.Keys) (string, string, bool) {
+	s, ok := a.c.Matcher().Match(k)
+	if !ok {
+		return "", "", false
+	}
+	return s.SeriesType, s.Title, true
+}
+
+type metrics struct {
+	queries, downloads, fallback, defaulted metric.Int64Counter
+}
+
+func newMetrics(st *store.Store, gate *ratelimit.Gate, cat *catalogue.Catalogue) *metrics {
+	mt := telemetry.Meter("cmd")
+	m := &metrics{}
+	m.queries, _ = mt.Int64Counter("rss2torznab.torznab.queries", metric.WithDescription("Torznab queries by t and result"))
+	m.downloads, _ = mt.Int64Counter("rss2torznab.downloads", metric.WithDescription("Torrent downloads by result"))
+	m.fallback, _ = mt.Int64Counter("rss2torznab.normalise.fallback", metric.WithDescription("Titles served raw because the normaliser could not place them"))
+	m.defaulted, _ = mt.Int64Counter("rss2torznab.normalise.defaulted", metric.WithDescription("Rendered titles with a field filled by default"))
+	releases, _ := mt.Int64ObservableGauge("rss2torznab.releases", metric.WithDescription("Releases in the store"))
+	blocked, _ := mt.Float64ObservableGauge("rss2torznab.gate.blocked", metric.WithUnit("s"), metric.WithDescription("Seconds until the site gate unblocks"))
+	series, _ := mt.Int64ObservableGauge("rss2torznab.catalogue.series", metric.WithDescription("Series in the Sonarr catalogue"))
+	_, _ = mt.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
+		if n, err := st.Count(ctx); err == nil {
+			o.ObserveInt64(releases, int64(n))
+		}
+		o.ObserveFloat64(blocked, max(0, time.Until(gate.State().BlockedUntil).Seconds()))
+		if cat != nil {
+			o.ObserveInt64(series, int64(cat.Matcher().Len()))
+		}
+		return nil
+	}, releases, blocked, series)
+	return m
+}
+
+func (m *metrics) Query(t, result string) {
+	m.queries.Add(context.Background(), 1, metric.WithAttributes(attribute.String("t", t), attribute.String("result", result)))
+}
+
+func (m *metrics) Download(result string) {
+	m.downloads.Add(context.Background(), 1, metric.WithAttributes(attribute.String("result", result)))
+}

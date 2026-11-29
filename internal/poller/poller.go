@@ -95,11 +95,11 @@ func New(cfg Config) *Poller {
 	}
 	m := otel.Meter("github.com/rknightion/rss2torznab/internal/poller")
 	// Instrument creation only fails on an invalid name, which these are not.
-	p.polls, _ = m.Int64Counter("polls_total", metric.WithDescription("Feed poll attempts by result"))
-	p.items, _ = m.Int64Counter("items_total", metric.WithDescription("Feed items by store outcome"))
-	p.gaps, _ = m.Int64Counter("gaps_total", metric.WithDescription("Possible missed windows between polls"))
-	p.windowHrs, _ = m.Float64Gauge("feed_window_hours", metric.WithUnit("h"), metric.WithDescription("Hours of uploads one feed reply spans"))
-	p.age, _ = m.Float64ObservableGauge("feed_last_success_age_seconds", metric.WithUnit("s"), metric.WithDescription("Seconds since the last good poll"))
+	p.polls, _ = m.Int64Counter("rss2torznab.polls", metric.WithDescription("Feed poll attempts by result"))
+	p.items, _ = m.Int64Counter("rss2torznab.items", metric.WithDescription("Feed items by store outcome"))
+	p.gaps, _ = m.Int64Counter("rss2torznab.gaps", metric.WithDescription("Possible missed windows between polls"))
+	p.windowHrs, _ = m.Float64Gauge("rss2torznab.feed.window", metric.WithUnit("h"), metric.WithDescription("Hours of uploads one feed reply spans"))
+	p.age, _ = m.Float64ObservableGauge("rss2torznab.feed.last_success_age", metric.WithUnit("s"), metric.WithDescription("Seconds since the last good poll"))
 	return p
 }
 

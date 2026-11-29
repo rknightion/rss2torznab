@@ -1,0 +1,54 @@
+# Example configuration. Every value here is a placeholder: replace each with your own.
+# Secrets (api_key, site.rss_key, sonarr.api_key, otlp.token) are better supplied by environment
+# variables, or by <VAR>_FILE paths, than written here. See docs/configuration.md.
+
+listen: ":8080"
+public_url: "http://rss2torznab:8080"   # how Prowlarr reaches this service
+data_dir: "/data"
+# api_key: set RSS2TORZNAB_API_KEY (at least 32 characters)
+log_level: info
+
+site:
+  adapter: unit3d
+  base_url: "https://tracker.example.invalid"
+  # rss_key: set RSS2TORZNAB_SITE__RSS_KEY
+  min_gap: 10s                 # at least 2s between any two requests to the site
+  release_group: EXAMPLEGRP    # appended to every normalised title
+  title_strip: []              # regular expressions removed from the start of titles
+  country_tags: [AU, NZ, CA]   # bracketed country codes your site uses
+  daily_categories: [News]     # site categories whose dated titles are daily episodes
+  flag_labels: unknown         # unknown | trusted | swapped (freeleech labels in the feed)
+  categories:                  # site category names as they appear in the feed, with their ids
+    - {id: 1, name: Drama}
+    - {id: 2, name: News}
+  exclude_categories: []       # site category ids never served
+  types:                       # site types as they appear in the feed, and their Torznab category
+    - {name: SD, category: 5030}
+    - {name: HD1080p, category: 5040}
+
+feeds:
+  - name: latest
+    id: 1
+    interval: 2h               # at least 30m
+    jitter: 10m                # interval minus jitter must stay at least 30m
+
+torznab:
+  seeders: 1                   # reported for feed items, which carry no seeders
+  peers: 1
+
+download:
+  wait_max: 70s                # longest wait for the site gate before a 429
+  fetch_timeout: 20s
+
+# Optional: read Sonarr's series list to match releases exactly and answer TVDB id searches.
+# sonarr:
+#   url: "http://sonarr:8989"
+#   refresh: 6h
+
+# Optional: OpenTelemetry metrics over OTLP/HTTP.
+# otlp:
+#   endpoint: "https://otlp.example.invalid/otlp"
+#   instance_id: "123456"      # basic-auth user; token from RSS2TORZNAB_OTLP__TOKEN
+
+backup:
+  keep: 7
