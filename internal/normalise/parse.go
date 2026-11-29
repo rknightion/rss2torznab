@@ -60,6 +60,8 @@ var (
 	reParen       = regexp.MustCompile(`\(([^()\[\]]*)`)
 	reParenStart  = regexp.MustCompile(`(?i)^\s*(?:\d|(?:` + monthAlt + `)\b)`)
 	reParenDate   = regexp.MustCompile(`\([^()\[\]]*\b\d{4}\b[^()\[\]]*\)?`)
+	reParenYear   = regexp.MustCompile(`\(\s*((?:19|20)\d\d)\s*\)`)
+	reEpisodeMark = regexp.MustCompile(`(?i)\bs\d{1,4}e\d{1,4}\b|\bseries\s+\d{1,3}\b`)
 	reFourDigits  = regexp.MustCompile(`\b\d{4}\b`)
 	reYear        = regexp.MustCompile(`\b((?:19|20)\d\d)\b`)
 	reDayFirst    = regexp.MustCompile(`(?i)\b(\d{1,2})(?:st|nd|rd|th)?[\s-]+(` + monthAlt + `)\b\.?[\s-]+(\d{4})\b`)
@@ -154,6 +156,27 @@ func findParenMarker(s string) int {
 	return -1
 }
 
+// foldNameYear turns a bracketed year that sits before an episode marker ("Name (2024) S02E03")
+// into a plain word of the series name, so the marker that follows is still parsed. A bracketed
+// year with no later episode marker is left alone: it is the release year of a one-off.
+func foldNameYear(s string) string {
+	var b strings.Builder
+	last := 0
+	for _, m := range reParenYear.FindAllStringSubmatchIndex(s, -1) {
+		if !reEpisodeMark.MatchString(s[m[1]:]) {
+			continue
+		}
+		b.WriteString(s[last:m[0]])
+		b.WriteString(s[m[2]:m[3]])
+		last = m[1]
+	}
+	if last == 0 {
+		return s
+	}
+	b.WriteString(s[last:])
+	return b.String()
+}
+
 // stripNotes removes "*...*" notes and reports whether one of them said REPACK.
 func stripNotes(s string) (string, bool) {
 	repack := false
@@ -235,6 +258,7 @@ func Parse(r model.Release, p Profile) Parsed {
 	if rePackPhrase.MatchString(s) {
 		return unplaced
 	}
+	s = foldNameYear(s)
 	m := findMarker(s)
 	if m.kind == kindNone {
 		return unplaced
