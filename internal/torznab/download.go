@@ -1,0 +1,213 @@
+package torznab
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"golang.org/x/sync/singleflight"
+
+	"github.com/rknightion/rss2torznab/internal/store"
+	"github.com/rknightion/rss2torznab/internal/tracker"
+)
+
+const (
+	// fetchBudget bounds one site fetch: up to 70 s waiting for the gate, then a 20 s fetch.
+	fetchBudget = 90 * time.Second
+	// pushbackRetry is the Retry-After for a site push-back that carried no time of its own. The next
+	// request meets the gate's block and gets the exact remaining time.
+	pushbackRetry = 30 * time.Minute
+	cacheMax      = 128
+)
+
+type cached struct {
+	body []byte
+	exp  time.Time
+}
+
+// outcome is what every request waiting on one fetch receives.
+type outcome struct {
+	status     int
+	retryAfter time.Duration
+	body       []byte
+	metric     string
+}
+
+type downloader struct {
+	s     *Server
+	group singleflight.Group
+	mu    sync.Mutex
+	cache map[int64]cached // validated torrent bytes, in memory only
+}
+
+func newDownloader(s *Server) *downloader {
+	return &downloader{s: s, cache: map[int64]cached{}}
+}
+
+func (d *downloader) cached(id int64) ([]byte, bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	c, ok := d.cache[id]
+	if !ok || !d.s.cfg.Now().Before(c.exp) {
+		delete(d.cache, id)
+		return nil, false
+	}
+	return c.body, true
+}
+
+func (d *downloader) put(id int64, body []byte) {
+	now := d.s.cfg.Now()
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for k, c := range d.cache {
+		if !now.Before(c.exp) {
+			delete(d.cache, k)
+		}
+	}
+	for len(d.cache) >= cacheMax {
+		var oldest int64
+		var when time.Time
+		for k, c := range d.cache {
+			if when.IsZero() || c.exp.Before(when) {
+				oldest, when = k, c.exp
+			}
+		}
+		delete(d.cache, oldest)
+	}
+	d.cache[id] = cached{body: body, exp: now.Add(d.s.cfg.CacheTTL)}
+}
+
+func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
+	if !s.keyOK(r.URL.Query().Get("apikey")) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
+	if err != nil || id <= 0 {
+		s.downloadMetric("not_found")
+		http.NotFound(w, r)
+		return
+	}
+	hit, err := s.d.Releases.Get(r.Context(), id)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		s.downloadMetric("not_found")
+		http.NotFound(w, r)
+		return
+	case err != nil:
+		s.log.Error("download lookup failed", "id", id, "err", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+		return
+	case hit.Release.GoneAt != nil:
+		s.downloadMetric("gone")
+		http.NotFound(w, r)
+		return
+	}
+	if body, ok := s.dl.cached(id); ok {
+		s.downloadMetric("cache")
+		writeTorrent(w, id, body)
+		return
+	}
+	// The fetch runs on a context that outlives this request, so a client that gives up (Prowlarr
+	// times out at 100 s) does not waste a site request that has started.
+	bg := context.WithoutCancel(r.Context())
+	ch := s.dl.group.DoChan(strconv.FormatInt(id, 10), func() (any, error) { return s.fetchTorrent(bg, id), nil })
+	select {
+	case <-r.Context().Done():
+		return
+	case res := <-ch:
+		o := res.Val.(outcome)
+		s.downloadMetric(o.metric)
+		switch o.status {
+		case http.StatusOK:
+			writeTorrent(w, id, o.body)
+		case http.StatusTooManyRequests:
+			secs := max(1, int((o.retryAfter+time.Second-1)/time.Second))
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
+			http.Error(w, "tracker busy", o.status)
+		default:
+			http.Error(w, http.StatusText(o.status), o.status)
+		}
+	}
+}
+
+func writeTorrent(w http.ResponseWriter, id int64, body []byte) {
+	w.Header().Set("Content-Type", "application/x-bittorrent")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+strconv.FormatInt(id, 10)+`.torrent"`)
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	_, _ = w.Write(body)
+}
+
+// fetchTorrent fetches, validates and records one torrent through the tracker client.
+func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
+	if body, ok := s.dl.cached(id); ok { // a flight that finished just before this one started
+		return outcome{status: http.StatusOK, body: body, metric: "cache"}
+	}
+	ctx, cancel := context.WithTimeout(parent, fetchBudget)
+	defer cancel()
+	var hash string
+	accept := func(b []byte) error {
+		h, err := s.d.Source.ValidateTorrent(b)
+		if err == nil {
+			hash = h
+		}
+		return err
+	}
+	resp, err := s.d.Fetch.Do(ctx, tracker.PurposeDownload, s.d.Source.DownloadURL(id), s.cfg.WaitMax, accept)
+	if err != nil {
+		var blocked *tracker.ErrBlocked
+		var long *tracker.ErrWaitTooLong
+		var auth *tracker.ErrAuthFailed
+		switch {
+		case errors.As(err, &blocked):
+			return outcome{status: http.StatusTooManyRequests, retryAfter: blocked.Until.Sub(s.cfg.Now()), metric: "blocked"}
+		case errors.As(err, &long):
+			return outcome{status: http.StatusTooManyRequests, retryAfter: long.ExpectedStart.Sub(s.cfg.Now()), metric: "wait_too_long"}
+		case errors.As(err, &auth):
+			return outcome{status: http.StatusServiceUnavailable, metric: "auth_failed"}
+		}
+		s.log.Warn("torrent fetch failed", "id", id, "err", err)
+		return outcome{status: http.StatusBadGateway, metric: "transient"}
+	}
+	switch resp.Class {
+	case tracker.ClassOK:
+		if hash == "" { // the client did not run accept; validate here
+			h, verr := s.d.Source.ValidateTorrent(resp.Body)
+			if verr != nil {
+				return outcome{status: http.StatusTooManyRequests, retryAfter: pushbackRetry, metric: "block_page"}
+			}
+			hash = h
+		}
+		s.dl.put(id, resp.Body)
+		if err := s.d.Releases.SetInfohash(ctx, id, hash); err != nil {
+			s.log.Warn("record infohash failed", "id", id, "err", err)
+		}
+		return outcome{status: http.StatusOK, body: resp.Body, metric: "ok"}
+	case tracker.ClassGone:
+		if err := s.d.Releases.MarkGone(ctx, id, s.cfg.Now()); err != nil {
+			s.log.Warn("mark gone failed", "id", id, "err", err)
+		}
+		return outcome{status: http.StatusNotFound, metric: "gone"}
+	case tracker.ClassAuthFailed:
+		return outcome{status: http.StatusServiceUnavailable, metric: "auth_failed"}
+	case tracker.ClassRateLimited, tracker.ClassChallenge, tracker.ClassBlockPage:
+		return outcome{status: http.StatusTooManyRequests, retryAfter: retryAfter(resp.Header, s.cfg.Now()), metric: "pushback"}
+	default:
+		return outcome{status: http.StatusBadGateway, metric: "transient"}
+	}
+}
+
+// retryAfter reads Retry-After (seconds or an HTTP date), or falls back to pushbackRetry.
+func retryAfter(h http.Header, now time.Time) time.Duration {
+	v := h.Get("Retry-After")
+	if n, ok := nonNeg(v); ok {
+		return time.Duration(n) * time.Second
+	}
+	if t, err := http.ParseTime(v); err == nil && t.After(now) {
+		return t.Sub(now)
+	}
+	return pushbackRetry
+}
