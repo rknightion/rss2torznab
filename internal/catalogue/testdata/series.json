@@ -1,0 +1,110 @@
+[
+  {
+    "id": 1,
+    "title": "Harbour Lights",
+    "cleanTitle": "harbourlights",
+    "tvdbId": 1001,
+    "seriesType": "standard",
+    "year": 1998,
+    "alternateTitles": []
+  },
+  {
+    "id": 2,
+    "title": "Quiz Nights",
+    "cleanTitle": "quiznights",
+    "tvdbId": 1002,
+    "seriesType": "daily",
+    "year": 2011,
+    "alternateTitles": [
+      {
+        "title": "Quiz Night Live",
+        "sceneSeasonNumber": -1
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "title": "Still Water (2015)",
+    "cleanTitle": "stillwater2015",
+    "tvdbId": 1003,
+    "seriesType": "standard",
+    "year": 2015,
+    "alternateTitles": [
+      {
+        "title": "Calm Water"
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "title": "Skyline (AU)",
+    "cleanTitle": "skylineau",
+    "tvdbId": 1004,
+    "seriesType": "standard",
+    "year": 2019,
+    "alternateTitles": []
+  },
+  {
+    "id": 5,
+    "title": "Skyline (2014)",
+    "cleanTitle": "skyline2014",
+    "tvdbId": 1005,
+    "seriesType": "standard",
+    "year": 2014,
+    "alternateTitles": []
+  },
+  {
+    "id": 6,
+    "title": "Tarn (2010)",
+    "cleanTitle": "tarn2010",
+    "tvdbId": 1006,
+    "seriesType": "standard",
+    "year": 2010,
+    "alternateTitles": []
+  },
+  {
+    "id": 7,
+    "title": "Tarn (2020)",
+    "cleanTitle": "tarn2020",
+    "tvdbId": 1007,
+    "seriesType": "standard",
+    "year": 2020,
+    "alternateTitles": []
+  },
+  {
+    "id": 8,
+    "title": "The Cobbler's Daughter",
+    "cleanTitle": "thecobblersdaughter",
+    "tvdbId": 1008,
+    "seriesType": "standard",
+    "year": 2003,
+    "alternateTitles": []
+  },
+  {
+    "id": 9,
+    "title": "Rock & Roll Hour",
+    "cleanTitle": "rockrollhour",
+    "tvdbId": 1009,
+    "seriesType": "standard",
+    "year": 2008,
+    "alternateTitles": []
+  },
+  {
+    "id": 10,
+    "title": "Reef Patrol AU",
+    "cleanTitle": "reefpatrolau",
+    "tvdbId": 1010,
+    "seriesType": "standard",
+    "year": 2016,
+    "alternateTitles": []
+  },
+  {
+    "id": 11,
+    "title": "No Id Show",
+    "cleanTitle": "noidshow",
+    "tvdbId": 0,
+    "seriesType": "standard",
+    "year": 2001,
+    "alternateTitles": []
+  }
+]
