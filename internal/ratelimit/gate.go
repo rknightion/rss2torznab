@@ -199,6 +199,16 @@ func (g *Gate) Acquire(ctx context.Context, maxWait time.Duration) error {
 		if err := g.store.SaveGate(context.WithoutCancel(ctx), g.st); err != nil {
 			return fmt.Errorf("persist request time: %w", err)
 		}
+		// The save can stall (the store has one writer), so the request leaves now, not at the
+		// stamp that was persisted. The persisted stamp stays the earlier one, so a restart never
+		// assumes a later send than the one recorded; the next send is spaced from the real
+		// departure.
+		if left := g.clk.Now(); left.After(g.st.LastRequestAt) {
+			g.st.LastRequestAt = left
+			if left.After(g.tail) {
+				g.tail = left
+			}
+		}
 		return nil
 	}
 }

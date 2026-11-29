@@ -178,6 +178,10 @@ func nonNeg(s string) (int, bool) {
 	return n, err == nil
 }
 
+// MaxQBytes is the longest q the server accepts. A real search is a title and a few qualifiers; a
+// longer one is refused at the edge with error 201 before any work is done.
+const MaxQBytes = 512
+
 // parseParams validates the query. The returned string is the bad parameter's name.
 func parseParams(t string, q map[string][]string) (search.Params, string) {
 	get := func(k string) string {
@@ -185,6 +189,9 @@ func parseParams(t string, q map[string][]string) (search.Params, string) {
 			return v[0]
 		}
 		return ""
+	}
+	if len(get("q")) > MaxQBytes {
+		return search.Params{}, "q"
 	}
 	p := search.Params{T: t, Q: get("q"), Limit: search.MaxLimit, Cats: search.ParseCats(get("cat"))}
 	if v := get("offset"); v != "" {

@@ -393,3 +393,29 @@ func TestStatusWithUnreadableBodyStillCounts(t *testing.T) {
 		})
 	}
 }
+
+// net/http resends a GET once, at once, when a reused connection is closed without a reply. That
+// resend would skip the gate, so the client must not reuse connections.
+func TestNoTransportReplayOutsideTheGate(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if hits.Add(1) == 2 {
+			conn, _, err := w.(http.Hijacker).Hijack()
+			if err == nil {
+				_ = conn.Close() // read the request, close without replying
+			}
+			return
+		}
+		_, _ = w.Write([]byte("<?xml version=\"1.0\"?><rss/>"))
+	}))
+	defer srv.Close()
+	r := newRig(t, 0, time.Time{})
+	for range 2 {
+		if _, err := r.cl.Do(context.Background(), tracker.PurposePoll, srv.URL+"/x", 0, acceptXML); err != nil {
+			t.Fatalf("Do: %v", err)
+		}
+	}
+	if got, passes := int(hits.Load()), r.store.Saves; got != passes {
+		t.Fatalf("server saw %d requests for %d gate passes", got, passes)
+	}
+}

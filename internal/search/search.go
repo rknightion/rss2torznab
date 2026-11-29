@@ -517,6 +517,27 @@ func isYear(tok string) bool {
 }
 
 // plan turns the parameters into a store query. ok is false when the request can match nothing.
+// MaxQueryWords is how many distinct words of q take part in a search. Each becomes an AND'd LIKE
+// term in SQL, and SQLite refuses an expression about a thousand terms deep. The limit lives here,
+// where the words are made, so it holds for every caller; the HTTP edge caps the raw q length too.
+const MaxQueryWords = 32
+
+// boundTokens drops repeated words (a repeat adds no condition) and keeps the first MaxQueryWords.
+func boundTokens(toks []string) []string {
+	seen := make(map[string]bool, len(toks))
+	out := make([]string, 0, min(len(toks), MaxQueryWords))
+	for _, t := range toks {
+		if seen[t] {
+			continue
+		}
+		seen[t] = true
+		if out = append(out, t); len(out) == MaxQueryWords {
+			break
+		}
+	}
+	return out
+}
+
 func (s *Searcher) plan(p Params, f store.Filter) (plan, bool) {
 	pl := plan{q: store.SearchQuery{Filter: f, IncludeEpisodeTitle: p.T == "search"}, tvdb: p.TVDBID}
 	q := &pl.q
@@ -555,7 +576,7 @@ func (s *Searcher) plan(p Params, f store.Filter) (plan, bool) {
 		if len(toks) == 0 {
 			return pl, false
 		}
-		q.Tokens = toks
+		q.Tokens = boundTokens(toks)
 		hasText = true
 	}
 	switch {
