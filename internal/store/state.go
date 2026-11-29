@@ -77,7 +77,7 @@ func (s *Store) LoadGate(ctx context.Context) (ratelimit.GateState, error) {
 	if err != nil {
 		return g, fmt.Errorf("load gate: %w", err)
 	}
-	g.LastRequestAt, g.BlockedUntil, g.AuthFailed = fromUnix(last), fromUnix(blocked), auth != 0
+	g.LastRequestAt, g.BlockedUntil, g.AuthFailed = fromUnixNano(last), fromUnixNano(blocked), auth != 0
 	return g, nil
 }
 
@@ -91,7 +91,7 @@ func (s *Store) SaveGate(ctx context.Context, g ratelimit.GateState) error {
  VALUES (1,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET last_request_at = excluded.last_request_at,
  blocked_until = excluded.blocked_until, failures = excluded.failures, reason = excluded.reason,
  auth_failed = excluded.auth_failed, auth_key_fingerprint = excluded.auth_key_fingerprint`,
-		unix(g.LastRequestAt), unix(g.BlockedUntil), g.Failures, g.Reason, auth, g.AuthKeyFingerprint)
+		unixNano(g.LastRequestAt), unixNano(g.BlockedUntil), g.Failures, g.Reason, auth, g.AuthKeyFingerprint)
 	if err != nil {
 		return fmt.Errorf("save gate: %w", err)
 	}
@@ -222,4 +222,20 @@ func (s *Store) ReplaceCatalogue(ctx context.Context, series []Series, at time.T
 		}
 	}
 	return tx.Commit()
+}
+
+// Gate times are stored in nanoseconds: the request gap is enforced across restarts from
+// last_request_at, so whole seconds would let a restart shorten it by up to a second.
+func unixNano(t time.Time) any {
+	if t.IsZero() {
+		return nil
+	}
+	return t.UnixNano()
+}
+
+func fromUnixNano(n sql.NullInt64) time.Time {
+	if !n.Valid {
+		return time.Time{}
+	}
+	return time.Unix(0, n.Int64).UTC()
 }
