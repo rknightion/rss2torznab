@@ -1,4 +1,5 @@
 /bin/
+/rss2torznab
 /dist/
 /data/
 *.db

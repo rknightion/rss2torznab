@@ -1,0 +1,259 @@
+package store
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/rknightion/rss2torznab/internal/model"
+	"github.com/rknightion/rss2torznab/internal/ratelimit"
+)
+
+func open(t *testing.T) (*Store, string) {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "rss2torznab.db")
+	s, err := Open(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s, p
+}
+
+var t0 = time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+
+func rel(id int64, title string) model.Release {
+	return model.Release{TorrentID: id, RawTitle: title, Type: "HD1080p", SizeBytes: 1 << 30, PublishedAt: t0.Add(time.Duration(id) * time.Minute),
+		Source: "feed:latest", FirstSeenAt: t0, LastSeenAt: t0, SeenCount: 1}
+}
+
+// keysFromTitle is a stand-in normaliser: the folded name is the title's words before " S".
+func keysFromTitle(r model.Release) model.Keys {
+	name := strings.ToLower(strings.SplitN(r.RawTitle, " S", 2)[0])
+	return model.Keys{NameFold: " " + name + " ", Forms: model.FormStandard, Version: 1, ProfileHash: "h1"}
+}
+
+func TestFeedUpsertStoresOnceAndCountsSeen(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	if st, err := s.UpsertFeedItems(ctx, []model.Release{rel(1, "Show S01E01")}, keysFromTitle); err != nil || st.New != 1 {
+		t.Fatalf("first upsert: %+v %v", st, err)
+	}
+	if st, err := s.UpsertFeedItems(ctx, []model.Release{rel(1, "Show S01E01")}, keysFromTitle); err != nil || st.Seen != 1 {
+		t.Fatalf("second upsert: %+v %v", st, err)
+	}
+	h, err := s.Get(ctx, 1)
+	if err != nil || h.Release.SeenCount != 2 {
+		t.Fatalf("seen count %d, %v", h.Release.SeenCount, err)
+	}
+	if n, _ := s.Count(ctx); n != 1 {
+		t.Fatalf("count %d", n)
+	}
+}
+
+func TestRenamedTitleUpdatesKeys(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	_, _ = s.UpsertFeedItems(ctx, []model.Release{rel(1, "Old Name S01E01")}, keysFromTitle)
+	st, err := s.UpsertFeedItems(ctx, []model.Release{rel(1, "New Name S01E01")}, keysFromTitle)
+	if err != nil || st.Renamed != 1 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	h, _ := s.Get(ctx, 1)
+	if h.Release.RawTitle != "New Name S01E01" || h.Keys.NameFold != " new name " {
+		t.Fatalf("got %q / %q", h.Release.RawTitle, h.Keys.NameFold)
+	}
+}
+
+func TestImportNeverOverwritesFeedButFillsNulls(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	_, _ = s.UpsertFeedItems(ctx, []model.Release{rel(1, "Show S01E01")}, keysFromTitle)
+	imp := rel(1, "Different Title S09E09")
+	tvdb := int64(777)
+	imp.TVDBID = &tvdb
+	st, err := s.UpsertImported(ctx, []model.Release{imp}, keysFromTitle)
+	if err != nil || st.Filled != 1 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	h, _ := s.Get(ctx, 1)
+	if h.Release.RawTitle != "Show S01E01" || h.Release.Source != "feed:latest" {
+		t.Fatalf("feed row overwritten: %+v", h.Release)
+	}
+	if h.Release.TVDBID == nil || *h.Release.TVDBID != 777 || h.Release.TVDBSource != model.TVDBSourceImport {
+		t.Fatalf("tvdb not filled: %v %q", h.Release.TVDBID, h.Release.TVDBSource)
+	}
+	if st, _ := s.UpsertImported(ctx, []model.Release{imp}, keysFromTitle); st.Duplicate != 1 {
+		t.Fatalf("second import: %+v", st)
+	}
+}
+
+func TestFeedOverImportedRowTakesOverAndKeepsSnapshot(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	imp := rel(5, "Show S01E05")
+	imp.Snapshot = &model.Snapshot{Seeders: 7, ObservedAt: t0}
+	_, _ = s.UpsertImported(ctx, []model.Release{imp}, keysFromTitle)
+	st, err := s.UpsertFeedItems(ctx, []model.Release{rel(5, "Show S01E05")}, keysFromTitle)
+	if err != nil || st.Merged != 1 {
+		t.Fatalf("%+v %v", st, err)
+	}
+	h, _ := s.Get(ctx, 5)
+	if h.Release.Source != "feed:latest" || h.Release.Snapshot == nil || h.Release.Snapshot.Seeders != 7 {
+		t.Fatalf("got %+v", h.Release)
+	}
+}
+
+func TestWholeWordMatch(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	_, _ = s.UpsertFeedItems(ctx, []model.Release{rel(1, "Paper Chases S01E01"), rel(2, "The Chase S01E01")}, keysFromTitle)
+	hits, err := s.Search(ctx, SearchQuery{Tokens: []string{"chase"}})
+	if err != nil || len(hits) != 1 || hits[0].Release.TorrentID != 2 {
+		t.Fatalf("got %d hits %v", len(hits), err)
+	}
+}
+
+func TestFiltersAndQualifiers(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	au := rel(1, "Utopia S04E07")
+	plain := rel(2, "Utopia S04E07")
+	radio := rel(3, "Utopia S04E07")
+	radio.Type = "Radio"
+	keys := func(r model.Release) model.Keys {
+		k := keysFromTitle(r)
+		if r.TorrentID == 1 {
+			k.Country = "AU"
+		}
+		d := model.Date{Year: 2026, Month: 11, Day: 29}
+		k.AirDate = &d
+		return k
+	}
+	_, _ = s.UpsertFeedItems(ctx, []model.Release{au, plain, radio}, keys)
+	ids := func(q SearchQuery) []int64 {
+		hs, err := s.Search(ctx, q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []int64
+		for _, h := range hs {
+			out = append(out, h.Release.TorrentID)
+		}
+		return out
+	}
+	if got := ids(SearchQuery{Tokens: []string{"utopia"}, QualCountry: "NZ", Filter: Filter{ExcludeTypes: []string{"Radio"}}}); len(got) != 1 || got[0] != 2 {
+		t.Fatalf("NZ qualifier: got %v, want only the untagged release", got)
+	}
+	d := model.Date{Year: 2026, Month: 11, Day: 29}
+	if got := ids(SearchQuery{Tokens: []string{"utopia"}, AirDate: &d}); len(got) != 3 {
+		t.Fatalf("air date: got %v", got)
+	}
+	_ = s.MarkGone(ctx, 2, t0)
+	if got := ids(SearchQuery{Tokens: []string{"utopia"}, Filter: Filter{ExcludeTypes: []string{"Radio"}}}); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("gone release still served: %v", got)
+	}
+}
+
+func TestCatalogueTVDBNeverOverwritesImport(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	a, b := rel(1, "A S01E01"), rel(2, "B S01E01")
+	tv := int64(10)
+	b.TVDBID = &tv
+	_, _ = s.UpsertFeedItems(ctx, []model.Release{a}, keysFromTitle)
+	_, _ = s.UpsertImported(ctx, []model.Release{b}, keysFromTitle)
+	if err := s.SetCatalogueTVDB(ctx, map[int64]int64{1: 99, 2: 98}); err != nil {
+		t.Fatal(err)
+	}
+	ha, _ := s.Get(ctx, 1)
+	hb, _ := s.Get(ctx, 2)
+	if *ha.Release.TVDBID != 99 || *hb.Release.TVDBID != 10 {
+		t.Fatalf("a=%d b=%d", *ha.Release.TVDBID, *hb.Release.TVDBID)
+	}
+	byID, _ := s.Search(ctx, SearchQuery{TVDBID: &tv})
+	if len(byID) != 1 || byID[0].Release.TorrentID != 2 {
+		t.Fatalf("tvdb search: %d hits", len(byID))
+	}
+}
+
+func TestRederiveKeysOnlyRewritesStaleRows(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	_, _ = s.UpsertFeedItems(ctx, []model.Release{rel(1, "A S01E01"), rel(2, "B S01E01")}, keysFromTitle)
+	if n, err := s.RederiveKeys(ctx, 1, "h1", keysFromTitle, 1); err != nil || n != 0 {
+		t.Fatalf("same version rewrote %d rows, %v", n, err)
+	}
+	v2 := func(r model.Release) model.Keys { k := keysFromTitle(r); k.Version = 2; k.NameFold = " x "; return k }
+	if n, err := s.RederiveKeys(ctx, 2, "h1", v2, 1); err != nil || n != 2 {
+		t.Fatalf("version bump rewrote %d rows, %v", n, err)
+	}
+	h, _ := s.Get(ctx, 2)
+	if h.Keys.Version != 2 || h.Keys.NameFold != " x " {
+		t.Fatalf("got %+v", h.Keys)
+	}
+}
+
+func TestStateRoundTripsAndMigrationsRerun(t *testing.T) {
+	s, p := open(t)
+	ctx := context.Background()
+	g := ratelimit.GateState{LastRequestAt: t0, BlockedUntil: t0.Add(time.Hour), Failures: 2, Reason: "rate_limited", AuthFailed: true, AuthKeyFingerprint: "abc"}
+	if err := s.SaveGate(ctx, g); err != nil {
+		t.Fatal(err)
+	}
+	fs := FeedState{Feed: "latest", NextPollAt: t0.Add(2 * time.Hour), LastAttemptAt: t0, MaxTorrentID: 42, LastIDs: []int64{40, 41, 42}}
+	if err := s.SaveFeedState(ctx, fs); err != nil {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	s2, err := Open(ctx, p)
+	if err != nil {
+		t.Fatalf("reopen (migrations rerun): %v", err)
+	}
+	defer func() { _ = s2.Close() }()
+	g2, _ := s2.LoadGate(ctx)
+	if !g2.BlockedUntil.Equal(g.BlockedUntil) || !g2.AuthFailed || g2.AuthKeyFingerprint != "abc" || g2.Failures != 2 {
+		t.Fatalf("gate: %+v", g2)
+	}
+	fs2, _ := s2.FeedState(ctx, "latest")
+	if !fs2.NextPollAt.Equal(fs.NextPollAt) || fs2.MaxTorrentID != 42 || len(fs2.LastIDs) != 3 {
+		t.Fatalf("feed: %+v", fs2)
+	}
+}
+
+func TestBackupIsOpenableCopy(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	_, _ = s.UpsertFeedItems(ctx, []model.Release{rel(1, "A S01E01"), rel(2, "B S01E01")}, keysFromTitle)
+	dest := filepath.Join(t.TempDir(), "copy.db")
+	if err := s.Backup(ctx, dest); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Open(ctx, dest)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	if n, _ := c.Count(ctx); n != 2 {
+		t.Fatalf("copy holds %d rows", n)
+	}
+}
+
+func TestCountItemsCountsTwins(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	twin := func(r model.Release) model.Keys {
+		k := keysFromTitle(r)
+		if r.TorrentID == 1 {
+			k.Forms = model.FormStandard | model.FormDaily
+		}
+		return k
+	}
+	_, _ = s.UpsertFeedItems(ctx, []model.Release{rel(1, "A S01E01"), rel(2, "B S01E01")}, twin)
+	r, tw, err := s.CountItems(ctx, Filter{}, int(model.FormStandard|model.FormDaily))
+	if err != nil || r != 2 || tw != 1 {
+		t.Fatalf("releases %d twins %d %v", r, tw, err)
+	}
+}

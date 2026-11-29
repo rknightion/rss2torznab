@@ -1,0 +1,26 @@
+package adapter
+
+import "testing"
+
+func TestParseSize(t *testing.T) {
+	cases := []struct {
+		in   string
+		want int64
+		ok   bool
+	}{
+		{"4.14 GiB", 4445291151, true},
+		{"766.39 MiB", 803618161, true},
+		{"1004.7 MiB", 1053504307, true},
+		{"2.82 TiB", 3100622790328, true},
+		{"10 bytes", 10, true},
+		{"4.14GiB", 0, false},
+		{"-1 GiB", 0, false},
+		{"3 parsecs", 0, false},
+	}
+	for _, c := range cases {
+		got, err := ParseSize(c.in)
+		if (err == nil) != c.ok || got != c.want {
+			t.Errorf("ParseSize(%q) = %d, %v; want %d, ok=%v", c.in, got, err, c.want, c.ok)
+		}
+	}
+}
