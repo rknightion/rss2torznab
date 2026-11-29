@@ -201,6 +201,23 @@ func (s *Store) Catalogue(ctx context.Context) ([]Series, time.Time, error) {
 	return out, time.Unix(at, 0).UTC(), rows.Err()
 }
 
+// ReplaceCatalogueAndTVDB swaps the whole catalogue and recomputes the catalogue-sourced TVDB id of
+// every release in one transaction, so a failure leaves both the old catalogue and the old ids.
+func (s *Store) ReplaceCatalogueAndTVDB(ctx context.Context, series []Series, at time.Time, matches map[int64]int64) error {
+	tx, err := s.w.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := replaceCatalogueTx(ctx, tx, series, at); err != nil {
+		return err
+	}
+	if err := setCatalogueTVDBTx(ctx, tx, matches); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 // ReplaceCatalogue swaps the whole catalogue in one transaction.
 func (s *Store) ReplaceCatalogue(ctx context.Context, series []Series, at time.Time) error {
 	tx, err := s.w.BeginTx(ctx, nil)
@@ -208,6 +225,13 @@ func (s *Store) ReplaceCatalogue(ctx context.Context, series []Series, at time.T
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := replaceCatalogueTx(ctx, tx, series, at); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func replaceCatalogueTx(ctx context.Context, tx *sql.Tx, series []Series, at time.Time) error {
 	if _, err := tx.ExecContext(ctx, `DELETE FROM catalogue`); err != nil {
 		return err
 	}
@@ -221,7 +245,7 @@ func (s *Store) ReplaceCatalogue(ctx context.Context, series []Series, at time.T
 			return err
 		}
 	}
-	return tx.Commit()
+	return nil
 }
 
 // Gate times are stored in nanoseconds: the request gap is enforced across restarts from

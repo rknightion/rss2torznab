@@ -1,0 +1,370 @@
+package catalogue
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/rknightion/rss2torznab/internal/config"
+	"github.com/rknightion/rss2torznab/internal/model"
+	"github.com/rknightion/rss2torznab/internal/normalise"
+	"github.com/rknightion/rss2torznab/internal/store"
+	_ "modernc.org/sqlite"
+)
+
+const testKey = "PLACEHOLDERKEY"
+
+func fixture(t *testing.T) []byte {
+	t.Helper()
+	b, err := os.ReadFile("testdata/series.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+// sonarr serves the fixture, or a failure when *mode is set.
+func sonarr(t *testing.T, body []byte, mode *atomic.Int32) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v3/series" || r.Header.Get("X-Api-Key") != testKey {
+			http.Error(w, "unauthorised", http.StatusUnauthorized)
+			return
+		}
+		switch mode.Load() {
+		case 1:
+			http.Error(w, "boom", http.StatusInternalServerError)
+		case 2:
+			_, _ = w.Write([]byte("{not json"))
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(body)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func keysFor(name, country string) model.Keys {
+	return model.Keys{NameFold: " " + normalise.Fold(name) + " ", Country: country}
+}
+
+func TestMatcher(t *testing.T) {
+	var mode atomic.Int32
+	srv := sonarr(t, fixture(t), &mode)
+	st := openStore(t)
+	c := New(st, srv.URL, testKey)
+	if err := c.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	m := c.Matcher()
+	tests := []struct {
+		name    string
+		release string
+		country string
+		want    int64 // 0 means no match
+	}{
+		{"exact", "Harbour Lights", "", 1001},
+		{"exact alternate title", "Quiz Night Live", "", 1002},
+		{"year stripped, one series", "Still Water", "", 1003},
+		{"alternate title of a year series", "Calm Water", "", 1003},
+		{"year form itself", "Still Water 2015", "", 1003},
+		{"country tag matches the country title", "Skyline", "AU", 1004},
+		{"country tag never matches the year title", "Skyline", "NZ", 0},
+		{"no tag takes the year-stripped series", "Skyline", "", 1005},
+		{"ambiguous year-stripped form", "Tarn", "", 0},
+		{"each year title still matches whole", "Tarn 2020", "", 1007},
+		{"leading the and apostrophe", "Cobblers Daughter", "", 1008},
+		{"ampersand", "Rock and Roll Hour", "", 1009},
+		{"country already in the name", "Reef Patrol AU", "AU", 1010},
+		{"country tag only on a plain title", "Harbour Lights", "AU", 0},
+		{"unknown", "Nothing Like It", "", 0},
+		{"series without a tvdb id is skipped", "No Id Show", "", 0},
+		{"empty name", "", "", 0},
+	}
+	for _, tt := range tests {
+		got, ok := m.Match(keysFor(tt.release, tt.country))
+		if tt.want == 0 {
+			if ok {
+				t.Errorf("%s: matched %d, want no match", tt.name, got.TVDBID)
+			}
+			continue
+		}
+		if !ok || got.TVDBID != tt.want {
+			t.Errorf("%s: got %d, %v; want %d", tt.name, got.TVDBID, ok, tt.want)
+		}
+	}
+	if got, _ := m.Match(keysFor("Skyline", "AU")); got.Title != "Skyline (AU)" {
+		t.Errorf("matched series carries the Sonarr title for name echo: %q", got.Title)
+	}
+}
+
+func TestTitlesForAndSeriesType(t *testing.T) {
+	var mode atomic.Int32
+	srv := sonarr(t, fixture(t), &mode)
+	c := New(openStore(t), srv.URL, testKey)
+	if err := c.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	m := c.Matcher()
+	titles := m.TitlesFor(1003)
+	for _, want := range []string{" still water 2015 ", " calm water "} {
+		if !slices.Contains(titles, want) {
+			t.Errorf("TitlesFor(1003) = %q, missing %q", titles, want)
+		}
+	}
+	if slices.Contains(titles, " still water ") {
+		t.Errorf("TitlesFor(1003) = %q: the year-stripped form is a guess, not a title", titles)
+	}
+	if got := m.TitlesFor(424242); got != nil {
+		t.Errorf("unknown id gives %q", got)
+	}
+	if got := m.SeriesType(1002); got != "daily" {
+		t.Errorf("SeriesType(1002) = %q, want daily", got)
+	}
+	if got := m.SeriesType(1001); got != "standard" {
+		t.Errorf("SeriesType(1001) = %q, want standard", got)
+	}
+	if got := m.SeriesType(424242); got != "" {
+		t.Errorf("SeriesType(unknown) = %q", got)
+	}
+}
+
+func openStore(t *testing.T) *store.Store {
+	t.Helper()
+	st, err := store.Open(context.Background(), filepath.Join(t.TempDir(), "rss2torznab.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return st
+}
+
+func seed(t *testing.T, st *store.Store, imported bool, id int64, title string, tvdb *int64) {
+	t.Helper()
+	prof, err := normalise.ProfileFromConfig(config.Site{ReleaseGroup: "EXAMPLEGRP", CountryTags: []string{"AU"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	r := model.Release{TorrentID: id, RawTitle: title, Type: "HD1080p", SizeBytes: 1 << 30, PublishedAt: now.Add(time.Duration(id) * time.Minute),
+		Source: "feed:main", FirstSeenAt: now, LastSeenAt: now, SeenCount: 1, TVDBID: tvdb}
+	keys := func(r model.Release) model.Keys { return normalise.Parse(r, prof).Keys() }
+	var err2 error
+	if imported {
+		r.Source = "import"
+		r.TVDBSource = model.TVDBSourceImport
+		_, err2 = st.UpsertImported(context.Background(), []model.Release{r}, keys)
+	} else {
+		_, err2 = st.UpsertFeedItems(context.Background(), []model.Release{r}, keys)
+	}
+	if err2 != nil {
+		t.Fatal(err2)
+	}
+}
+
+func tvdbOf(t *testing.T, st *store.Store, id int64) (int64, string) {
+	t.Helper()
+	h, err := st.Get(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Release.TVDBID == nil {
+		return 0, h.Release.TVDBSource
+	}
+	return *h.Release.TVDBID, h.Release.TVDBSource
+}
+
+func TestRefreshStoresCatalogueAndRecomputesTVDB(t *testing.T) {
+	ctx := context.Background()
+	var mode atomic.Int32
+	srv := sonarr(t, fixture(t), &mode)
+	st := openStore(t)
+	seed(t, st, false, 1, "Harbour Lights S12E34 (Nov 29 2026) [1080p mp4 subs]", nil)
+	seed(t, st, false, 2, "Still Water S02E01 [1080p mp4]", nil)
+	seed(t, st, false, 3, "Skyline S01E01 [1080p mp4] [AU]", nil)
+	seed(t, st, false, 4, "Tarn S01E01 [1080p mp4]", nil)
+	seed(t, st, false, 5, "Unrelated Show S01E01 [1080p mp4]", nil)
+	imp := int64(999)
+	seed(t, st, true, 6, "Harbour Lights S12E33 (Nov 28 2026) [1080p mp4 subs]", &imp)
+
+	c := New(st, srv.URL, testKey)
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range map[int64]int64{1: 1001, 2: 1003, 3: 1004, 4: 0, 5: 0, 6: 999} {
+		got, src := tvdbOf(t, st, id)
+		if got != want {
+			t.Errorf("release %d: tvdb %d, want %d", id, got, want)
+		}
+		if want != 0 && want != 999 && src != model.TVDBSourceCatalogue {
+			t.Errorf("release %d: source %q, want catalogue", id, src)
+		}
+	}
+	if _, src := tvdbOf(t, st, 6); src != model.TVDBSourceImport {
+		t.Errorf("imported id lost its source: %q", src)
+	}
+	series, at, err := st.Catalogue(ctx)
+	if err != nil || len(series) != 10 || at.IsZero() {
+		t.Fatalf("stored catalogue: %d series, %v, %v", len(series), at, err)
+	}
+	if c.RefreshedAt().IsZero() {
+		t.Error("RefreshedAt not set")
+	}
+
+	// A later refresh drops a match the catalogue no longer supports.
+	var trimmed = []byte(`[{"id":1,"title":"Harbour Lights","tvdbId":1001,"seriesType":"standard"}]`)
+	srv2 := sonarr(t, trimmed, &mode)
+	c2 := New(st, srv2.URL, testKey)
+	if err := c2.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := tvdbOf(t, st, 2); got != 0 {
+		t.Errorf("release 2 kept stale tvdb %d", got)
+	}
+	if got, _ := tvdbOf(t, st, 1); got != 1001 {
+		t.Errorf("release 1 lost its tvdb: %d", got)
+	}
+}
+
+func TestFailedRefreshKeepsOldCatalogue(t *testing.T) {
+	ctx := context.Background()
+	var mode atomic.Int32
+	srv := sonarr(t, fixture(t), &mode)
+	st := openStore(t)
+	seed(t, st, false, 1, "Harbour Lights S12E34 [1080p mp4]", nil)
+	c := New(st, srv.URL, testKey)
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := c.RefreshedAt()
+
+	for _, m := range []int32{1, 2} {
+		mode.Store(m)
+		if err := c.Refresh(ctx); err == nil {
+			t.Fatalf("mode %d: refresh succeeded", m)
+		}
+		if _, ok := c.Matcher().Match(keysFor("Harbour Lights", "")); !ok {
+			t.Errorf("mode %d: matcher lost the old catalogue", m)
+		}
+		series, _, err := st.Catalogue(ctx)
+		if err != nil || len(series) != 10 {
+			t.Errorf("mode %d: stored catalogue is %d series, %v", m, len(series), err)
+		}
+		if got, _ := tvdbOf(t, st, 1); got != 1001 {
+			t.Errorf("mode %d: tvdb id changed to %d", m, got)
+		}
+		if !c.RefreshedAt().Equal(before) {
+			t.Errorf("mode %d: RefreshedAt moved", m)
+		}
+	}
+
+	// A wrong key is a failure too, and the error never carries the key.
+	bad := New(st, srv.URL, "WRONGKEY")
+	mode.Store(0)
+	err := bad.Refresh(ctx)
+	if err == nil {
+		t.Fatal("wrong key accepted")
+	}
+	if msg := err.Error(); len(msg) == 0 || strings.Contains(msg, "WRONGKEY") {
+		t.Errorf("error %q", msg)
+	}
+}
+
+func TestRefreshFailingAfterCatalogueWriteChangesNothing(t *testing.T) {
+	ctx := context.Background()
+	var mode atomic.Int32
+	srv := sonarr(t, fixture(t), &mode)
+	path := filepath.Join(t.TempDir(), "rss2torznab.db")
+	st, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	seed(t, st, false, 1, "Harbour Lights S12E34 [1080p mp4]", nil)
+	c := New(st, srv.URL, testKey)
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	before := c.RefreshedAt()
+
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	if _, err := raw.ExecContext(ctx, `CREATE TRIGGER fail_tvdb BEFORE UPDATE OF tvdb_id ON releases BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	trimmed := []byte(`[{"id":1,"title":"Harbour Lights","tvdbId":1001,"seriesType":"standard"}]`)
+	c2 := New(st, sonarr(t, trimmed, &mode).URL, testKey)
+	if err := c2.Refresh(ctx); err == nil {
+		t.Fatal("refresh succeeded")
+	}
+	if series, _, err := st.Catalogue(ctx); err != nil || len(series) != 10 {
+		t.Errorf("stored catalogue is %d series, %v", len(series), err)
+	}
+	if got, _ := tvdbOf(t, st, 1); got != 1001 {
+		t.Errorf("tvdb id changed to %d", got)
+	}
+	if _, ok := c2.Matcher().Match(keysFor("Harbour Lights", "")); ok {
+		t.Error("matcher swapped despite failure")
+	}
+	if !c.RefreshedAt().Equal(before) || !c2.RefreshedAt().IsZero() {
+		t.Error("RefreshedAt moved")
+	}
+}
+
+func TestLoadRestoresStoredCatalogue(t *testing.T) {
+	ctx := context.Background()
+	var mode atomic.Int32
+	srv := sonarr(t, fixture(t), &mode)
+	st := openStore(t)
+	if err := New(st, srv.URL, testKey).Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c := New(st, srv.URL, testKey)
+	if _, ok := c.Matcher().Match(keysFor("Harbour Lights", "")); ok {
+		t.Fatal("a new Catalogue matches before Load")
+	}
+	if err := c.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := c.Matcher().Match(keysFor("Harbour Lights", "")); !ok || got.TVDBID != 1001 {
+		t.Errorf("after Load: %d, %v", got.TVDBID, ok)
+	}
+	if c.RefreshedAt().IsZero() {
+		t.Error("Load did not restore RefreshedAt")
+	}
+}
+
+func TestAnnotate(t *testing.T) {
+	m := NewMatcher([]store.Series{{TVDBID: 1001, Title: "Harbour Lights", SeriesType: "standard", TitlesFold: []string{" harbour lights "}}})
+	k := keysFor("Harbour Lights", "")
+
+	var fresh model.Release
+	m.Annotate(&fresh, k)
+	if fresh.TVDBID == nil || *fresh.TVDBID != 1001 || fresh.TVDBSource != model.TVDBSourceCatalogue {
+		t.Errorf("fresh release: %v %q", fresh.TVDBID, fresh.TVDBSource)
+	}
+	imp := int64(999)
+	kept := model.Release{TVDBID: &imp, TVDBSource: model.TVDBSourceImport}
+	m.Annotate(&kept, k)
+	if *kept.TVDBID != 999 || kept.TVDBSource != model.TVDBSourceImport {
+		t.Errorf("imported id replaced: %d %q", *kept.TVDBID, kept.TVDBSource)
+	}
+	var nilM *Matcher
+	var none model.Release
+	nilM.Annotate(&none, k)
+	if none.TVDBID != nil {
+		t.Error("nil matcher set an id")
+	}
+}
