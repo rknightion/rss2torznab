@@ -5,4 +5,5 @@
 *.db-wal
 *.db-shm
 codex/
+.tools/
 .env
