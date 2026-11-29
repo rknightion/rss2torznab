@@ -11,7 +11,9 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/rknightion/rss2torznab/internal/adapter"
 	"github.com/rknightion/rss2torznab/internal/config"
@@ -77,6 +79,7 @@ type Poller struct {
 	mu   sync.Mutex // guards lastSuccess, read by the metrics callback
 	last time.Time  // lastSuccess
 
+	tracer    trace.Tracer
 	polls     metric.Int64Counter
 	items     metric.Int64Counter
 	gaps      metric.Int64Counter
@@ -95,6 +98,7 @@ func New(cfg Config) *Poller {
 		p.rnd = rand.Float64 // #nosec G404 -- schedule jitter, not security
 	}
 	m := otel.Meter("github.com/rknightion/rss2torznab/internal/poller")
+	p.tracer = otel.Tracer("github.com/rknightion/rss2torznab/internal/poller")
 	// Instrument creation only fails on an invalid name, which these are not.
 	p.polls, _ = m.Int64Counter(semconv.PollsName, metric.WithUnit(semconv.PollsUnit), metric.WithDescription(semconv.PollsDescription))
 	p.items, _ = m.Int64Counter(semconv.ItemsName, metric.WithUnit(semconv.ItemsUnit), metric.WithDescription(semconv.ItemsDescription))
@@ -105,6 +109,16 @@ func New(cfg Config) *Poller {
 }
 
 func (p *Poller) feedAttr() attribute.KeyValue { return semconv.FeedNameKey.String(p.cfg.Feed.Name) }
+
+// counted records how a poll ended, on the polls counter and on the poll's span.
+func (p *Poller) counted(ctx context.Context, result attribute.KeyValue) {
+	p.polls.Add(ctx, 1, metric.WithAttributes(p.feedAttr(), result))
+	span := trace.SpanFromContext(ctx)
+	span.SetAttributes(result)
+	if result != semconv.PollResultOk {
+		span.SetStatus(codes.Error, result.Value.AsString())
+	}
+}
 
 // interval is max(configured interval, channel ttl, 30 minutes).
 func (p *Poller) interval() time.Duration {
@@ -210,6 +224,8 @@ func (p *Poller) requestContext(parent context.Context) (context.Context, func()
 // poll makes one attempt and returns the updated state. Its error is non-nil only for a rejected
 // credential; every other failure is recorded in the state and scheduled.
 func (p *Poller) poll(ctx context.Context, st store.FeedState) (store.FeedState, error) {
+	ctx, span := p.tracer.Start(ctx, semconv.FeedPollSpan, trace.WithNewRoot(), trace.WithAttributes(p.feedAttr()))
+	defer span.End()
 	sctx := context.WithoutCancel(ctx)
 	feed := p.cfg.Feed.Name
 	now := p.clk.Now()
@@ -226,8 +242,8 @@ func (p *Poller) poll(ctx context.Context, st store.FeedState) (store.FeedState,
 	st.NextPollAt = attempt.Add(p.nextInterval())
 	st.LastStatus = "attempting"
 	if err := p.cfg.Store.SaveFeedState(sctx, st); err != nil {
-		p.log.Error("feed state not saved; skipping the poll", "feed", feed, "err", err)
-		p.polls.Add(sctx, 1, metric.WithAttributes(p.feedAttr(), semconv.PollResultStoreError))
+		p.log.ErrorContext(sctx, "feed state not saved; skipping the poll", "feed", feed, "err", err)
+		p.counted(sctx, semconv.PollResultStoreError)
 		st.NextPollAt = now.Add(MinInterval)
 		return st, nil
 	}
@@ -293,7 +309,7 @@ func (p *Poller) completed(st *store.FeedState) {
 func (p *Poller) authFailed(ctx context.Context, st store.FeedState, err error) (store.FeedState, error) {
 	st.LastStatus = "auth_failed"
 	p.save(ctx, st)
-	p.polls.Add(ctx, 1, metric.WithAttributes(p.feedAttr(), semconv.PollResultAuthFailed))
+	p.counted(ctx, semconv.PollResultAuthFailed)
 	return st, err
 }
 
@@ -305,14 +321,14 @@ func (p *Poller) fail(ctx context.Context, st store.FeedState, status string, bl
 	delay := max(MinInterval, ratelimit.Backoff(st.Failures, p.rnd))
 	st.NextPollAt = laterOf(st.LastAttemptAt.Add(delay), blockedUntil)
 	p.save(ctx, st)
-	p.polls.Add(ctx, 1, metric.WithAttributes(p.feedAttr(), semconv.PollResultKey.String(status)))
-	p.log.Warn("feed poll failed", "feed", p.cfg.Feed.Name, "result", status, "failures", st.Failures, "next_poll_at", st.NextPollAt)
+	p.counted(ctx, semconv.PollResultKey.String(status))
+	p.log.WarnContext(ctx, "feed poll failed", "feed", p.cfg.Feed.Name, "result", status, "failures", st.Failures, "next_poll_at", st.NextPollAt)
 	return st
 }
 
 func (p *Poller) save(ctx context.Context, st store.FeedState) {
 	if err := p.cfg.Store.SaveFeedState(ctx, st); err != nil {
-		p.log.Error("feed state not saved", "feed", p.cfg.Feed.Name, "err", err)
+		p.log.ErrorContext(ctx, "feed state not saved", "feed", p.cfg.Feed.Name, "err", err)
 	}
 }
 
@@ -332,17 +348,17 @@ func (p *Poller) succeed(ctx context.Context, st store.FeedState, meta adapter.F
 	}
 	stats, err := p.cfg.Store.UpsertFeedItems(ctx, rs, p.cfg.Keys)
 	if err != nil {
-		p.log.Error("feed items not stored", "feed", feed, "err", err)
+		p.log.ErrorContext(ctx, "feed items not stored", "feed", feed, "err", err)
 		return p.fail(ctx, st, "store_error", time.Time{})
 	}
 
 	if gap, ok := detectGap(st, meta, ids); ok {
 		gap.Feed, gap.DetectedAt = feed, now
 		if err := p.cfg.Store.AddGap(ctx, gap); err != nil {
-			p.log.Error("gap not stored", "feed", feed, "err", err)
+			p.log.ErrorContext(ctx, "gap not stored", "feed", feed, "err", err)
 		}
 		p.gaps.Add(ctx, 1, metric.WithAttributes(p.feedAttr()))
-		p.log.Warn("possible gap: this poll shares no item with the previous one",
+		p.log.WarnContext(ctx, "possible gap: this poll shares no item with the previous one",
 			"feed", feed, "from_id", gap.FromID, "to_id", gap.ToID)
 	}
 	hours := windowHours(items)
@@ -360,7 +376,8 @@ func (p *Poller) succeed(ctx context.Context, st store.FeedState, meta adapter.F
 			p.items.Add(ctx, int64(o.n), metric.WithAttributes(p.feedAttr(), semconv.FeedItemOutcomeKey.String(o.name)))
 		}
 	}
-	p.polls.Add(ctx, 1, metric.WithAttributes(p.feedAttr(), semconv.PollResultOk))
+	p.counted(ctx, semconv.PollResultOk)
+	trace.SpanFromContext(ctx).SetAttributes(semconv.FeedItemsKey.Int(len(items)), semconv.FeedNewItemsKey.Int(stats.New))
 
 	st.LastSuccessAt, st.LastIDs, st.LastStatus, st.Failures = now, ids, "ok", 0
 	for _, id := range ids {
@@ -368,7 +385,7 @@ func (p *Poller) succeed(ctx context.Context, st store.FeedState, meta adapter.F
 	}
 	p.save(ctx, st)
 	p.setLastSuccess(now)
-	p.log.Info("feed polled", "feed", feed, "items", len(items), "new", stats.New, "window_hours", hours)
+	p.log.InfoContext(ctx, "feed polled", "feed", feed, "items", len(items), "new", stats.New, "window_hours", hours)
 	return st
 }
 

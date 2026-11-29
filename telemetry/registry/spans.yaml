@@ -1,0 +1,93 @@
+groups:
+  - id: span.rss2torznab.feed.poll
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "One feed poll: the write-ahead state save, the tracker request and storing the reply. A root span."
+    attributes:
+      - ref: rss2torznab.feed.name
+        requirement_level: required
+      - ref: rss2torznab.poll.result
+        requirement_level: required
+      - ref: rss2torznab.feed.items
+        requirement_level: recommended
+      - ref: rss2torznab.feed.new_items
+        requirement_level: recommended
+  - id: span.rss2torznab.tracker.request
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "One request to the tracker through the client: the gate wait and the HTTP exchange."
+    note: "The parent of rss2torznab.gate.acquire and of the HTTP client span. Its status is Error unless the reply class is ok."
+    attributes:
+      - ref: rss2torznab.tracker.purpose
+        requirement_level: required
+      - ref: rss2torznab.tracker.reply_class
+        requirement_level:
+          conditionally_required: "when a reply was classified"
+  - id: span.rss2torznab.gate.acquire
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "Waiting at the tracker gate until the request may leave."
+    attributes:
+      - ref: rss2torznab.tracker.purpose
+        requirement_level: required
+  - id: span.rss2torznab.tracker.http
+    type: span
+    span_kind: client
+    stability: development
+    brief: "The HTTP exchange with the tracker, named after the method (GET)."
+    note: "No trace context is injected into the request and url.full is never recorded: the URL carries the RSS key, and an extra header would set the client apart from a feed reader."
+    attributes:
+      - ref: http.request.method
+        requirement_level: required
+      - ref: server.address
+        requirement_level: required
+      - ref: server.port
+        requirement_level: recommended
+      - ref: http.response.status_code
+        requirement_level:
+          conditionally_required: "when a response arrived"
+      - ref: error.type
+        requirement_level:
+          conditionally_required: "when the exchange failed"
+  - id: span.rss2torznab.catalogue.refresh
+    type: span
+    span_kind: internal
+    stability: development
+    brief: "One Sonarr catalogue refresh. A root span; the Sonarr requests are its HTTP client children."
+    attributes:
+      - ref: rss2torznab.catalogue.series_count
+        requirement_level: recommended
+      - ref: rss2torznab.catalogue.matched_releases
+        requirement_level: recommended
+  - id: span.rss2torznab.torznab.request
+    type: span
+    span_kind: server
+    stability: development
+    brief: "The HTTP server span otelhttp starts for /api, /download/{id} and /health, enriched with these attributes."
+    note: "Named \"GET /api\" and so on from the route. The query string is never recorded: it carries the API key."
+    attributes:
+      - ref: rss2torznab.torznab.function
+        requirement_level:
+          conditionally_required: "on /api"
+      - ref: rss2torznab.torznab.result
+        requirement_level:
+          conditionally_required: "on /api"
+      - ref: rss2torznab.search.query
+        requirement_level: recommended
+      - ref: rss2torznab.search.tvdb_id
+        requirement_level: recommended
+      - ref: rss2torznab.search.season
+        requirement_level: recommended
+      - ref: rss2torznab.search.items
+        requirement_level: recommended
+      - ref: rss2torznab.search.total
+        requirement_level: recommended
+      - ref: rss2torznab.release.id
+        requirement_level:
+          conditionally_required: "on /download/{id}"
+      - ref: rss2torznab.download.result
+        requirement_level:
+          conditionally_required: "on /download/{id}"

@@ -6,6 +6,12 @@ package semconv
 
 import "go.opentelemetry.io/otel/attribute"
 
+// CatalogueMatchedReleasesKey is rss2torznab.catalogue.matched_releases: Stored releases a catalogue refresh matched to a series.
+const CatalogueMatchedReleasesKey = attribute.Key("rss2torznab.catalogue.matched_releases")
+
+// CatalogueSeriesCountKey is rss2torznab.catalogue.series_count: Series read from Sonarr by a catalogue refresh.
+const CatalogueSeriesCountKey = attribute.Key("rss2torznab.catalogue.series_count")
+
 // DownloadResultKey is rss2torznab.download.result: How a torrent download request ended.
 const DownloadResultKey = attribute.Key("rss2torznab.download.result")
 
@@ -52,8 +58,14 @@ var (
 	FeedItemOutcomeDuplicate = FeedItemOutcomeKey.String("duplicate")
 )
 
+// FeedItemsKey is rss2torznab.feed.items: Items in one feed reply.
+const FeedItemsKey = attribute.Key("rss2torznab.feed.items")
+
 // FeedNameKey is rss2torznab.feed.name: The configured name of the feed being polled.
 const FeedNameKey = attribute.Key("rss2torznab.feed.name")
+
+// FeedNewItemsKey is rss2torznab.feed.new_items: Items in one feed reply that were new releases.
+const FeedNewItemsKey = attribute.Key("rss2torznab.feed.new_items")
 
 // NormaliseFieldKey is rss2torznab.normalise.field: A title field the normaliser filled with a default.
 const NormaliseFieldKey = attribute.Key("rss2torznab.normalise.field")
@@ -94,6 +106,24 @@ var (
 	// PollResultTransient is the value "transient": A 5xx, timeout or connection error.
 	PollResultTransient = PollResultKey.String("transient")
 )
+
+// ReleaseIDKey is rss2torznab.release.id: The tracker torrent id of a release.
+const ReleaseIDKey = attribute.Key("rss2torznab.release.id")
+
+// SearchItemsKey is rss2torznab.search.items: Items returned in one page of a Torznab search.
+const SearchItemsKey = attribute.Key("rss2torznab.search.items")
+
+// SearchQueryKey is rss2torznab.search.query: The free-text q of a Torznab search, as sent.
+const SearchQueryKey = attribute.Key("rss2torznab.search.query")
+
+// SearchSeasonKey is rss2torznab.search.season: The season a Torznab tvsearch asked for.
+const SearchSeasonKey = attribute.Key("rss2torznab.search.season")
+
+// SearchTotalKey is rss2torznab.search.total: Items matching a Torznab search across all pages.
+const SearchTotalKey = attribute.Key("rss2torznab.search.total")
+
+// SearchTvdbIDKey is rss2torznab.search.tvdb_id: The tvdbid a Torznab tvsearch asked for.
+const SearchTvdbIDKey = attribute.Key("rss2torznab.search.tvdb_id")
 
 // TorznabFunctionKey is rss2torznab.torznab.function: The Torznab function asked for, the t parameter.
 const TorznabFunctionKey = attribute.Key("rss2torznab.torznab.function")

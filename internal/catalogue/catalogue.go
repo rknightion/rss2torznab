@@ -17,9 +17,15 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/normalise"
 	"github.com/rknightion/rss2torznab/internal/store"
+	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
 )
 
 const (
@@ -179,7 +185,7 @@ type Catalogue struct {
 
 // New builds a Catalogue that reads {baseURL}/api/v3/series with the Sonarr API key.
 func New(st *store.Store, baseURL, apiKey string) *Catalogue {
-	c := &Catalogue{st: st, url: strings.TrimRight(baseURL, "/"), apiKey: apiKey, client: &http.Client{Timeout: requestTimeout}, now: time.Now}
+	c := &Catalogue{st: st, url: strings.TrimRight(baseURL, "/"), apiKey: apiKey, client: &http.Client{Timeout: requestTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)}, now: time.Now}
 	c.matcher.Store(NewMatcher(nil))
 	return c
 }
@@ -302,6 +308,16 @@ func toStoreSeries(in []sonarrSeries) []store.Series {
 // and recomputes the TVDB id of every stored release. A failure before the store is written leaves
 // the old catalogue, the old episodes, the old ids and the old matcher in place.
 func (c *Catalogue) Refresh(ctx context.Context) error {
+	ctx, span := otel.Tracer("github.com/rknightion/rss2torznab/internal/catalogue").Start(ctx, semconv.CatalogueRefreshSpan, trace.WithNewRoot())
+	defer span.End()
+	err := c.refresh(ctx)
+	if err != nil {
+		span.SetStatus(codes.Error, err.Error()) // Sonarr's key travels in a header, never in a URL
+	}
+	return err
+}
+
+func (c *Catalogue) refresh(ctx context.Context) error {
 	raw, err := c.fetch(ctx)
 	if err != nil {
 		return err
@@ -332,7 +348,8 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 	}
 	c.matcher.Store(m)
 	c.at.Store(at.Unix())
-	slog.Info("catalogue refreshed", "series", len(series), "matched_releases", len(matches), "umbrella_episodes", len(eps))
+	trace.SpanFromContext(ctx).SetAttributes(semconv.CatalogueSeriesCountKey.Int(len(series)), semconv.CatalogueMatchedReleasesKey.Int(len(matches)))
+	slog.InfoContext(ctx, "catalogue refreshed", "series", len(series), "matched_releases", len(matches), "umbrella_episodes", len(eps))
 	return nil
 }
 
@@ -347,7 +364,7 @@ func (c *Catalogue) Run(ctx context.Context, first, interval time.Duration) {
 			return
 		case <-t.C:
 			if err := c.Refresh(ctx); err != nil && ctx.Err() == nil {
-				slog.Warn("catalogue refresh failed", "err", err)
+				slog.WarnContext(ctx, "catalogue refresh failed", "err", err)
 			}
 			t.Reset(interval)
 		}

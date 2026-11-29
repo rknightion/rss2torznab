@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/rknightion/rss2torznab/internal/adapter"
@@ -64,7 +65,7 @@ func runServe(args []string) int {
 func newLogger(cfg *config.Config) *slog.Logger {
 	var lvl slog.Level
 	_ = lvl.UnmarshalText([]byte(cfg.LogLevel))
-	return slog.New(telemetry.NewRedactor(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl}), cfg.Secrets()))
+	return slog.New(telemetry.NewRedactor(telemetry.NewTraceHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: lvl})), cfg.Secrets()))
 }
 
 // keyFingerprint identifies the site credentials, so an auth-failed latch clears when they change.
@@ -78,13 +79,22 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = shutdownOTel(context.Background()) }()
 
 	st, err := store.Open(ctx, filepath.Join(cfg.DataDir, "rss2torznab.db"))
 	if err != nil {
+		_ = shutdownOTel(context.Background())
 		return err
 	}
 	defer func() { _ = st.Close() }()
+	// Deferred after the store, so it runs before the store closes: the final metric push can still
+	// read the store, and the workers (waited for below) have ended their spans.
+	defer func() {
+		sctx, scancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer scancel()
+		if err := shutdownOTel(sctx); err != nil {
+			log.Warn("telemetry flush failed", "err", err)
+		}
+	}()
 
 	prof, err := normalise.ProfileFromConfig(cfg.Site)
 	if err != nil {
@@ -199,7 +209,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		Logger:       log,
 	}, torznab.Deps{Search: srch, Releases: st, Fetch: client, Source: ad, Health: hc})
 
-	httpSrv := &http.Server{Addr: cfg.Listen, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 120 * time.Second}
+	httpSrv := &http.Server{Addr: cfg.Listen, Handler: otelhttp.NewHandler(srv.Handler(), "rss2torznab"), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 120 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.ListenAndServe() }()
 	log.Info("rss2torznab started", "version", version, "listen", cfg.Listen, "feeds", names, "catalogue", cat != nil)

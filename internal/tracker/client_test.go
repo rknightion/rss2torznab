@@ -13,6 +13,12 @@ import (
 	"testing"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
 	"github.com/rknightion/rss2torznab/internal/ratelimit"
 	"github.com/rknightion/rss2torznab/internal/testutil"
 	"github.com/rknightion/rss2torznab/internal/tracker"
@@ -418,4 +424,65 @@ func TestNoTransportReplayOutsideTheGate(t *testing.T) {
 	if got, passes := int(hits.Load()), r.store.Saves; got != passes {
 		t.Fatalf("server saw %d requests for %d gate passes", got, passes)
 	}
+}
+
+// The tracker URL carries the RSS key and the site must see a plain feed reader, so the spans of a
+// tracker request record neither the URL nor the key, and no trace context reaches the site.
+func TestSpansKeepTheURLAndTraceContextFromTheSite(t *testing.T) {
+	rec := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(rec))
+	prevTP, prevProp := otel.GetTracerProvider(), otel.GetTextMapPropagator()
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+	t.Cleanup(func() { otel.SetTracerProvider(prevTP); otel.SetTextMapPropagator(prevProp) })
+
+	var headers http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		headers = r.Header.Clone()
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	r := newRig(t, time.Second, time.Time{})
+	ctx, parent := tp.Tracer("test").Start(context.Background(), "parent")
+	if _, err := r.cl.Do(ctx, tracker.PurposePoll, srv.URL+"/rss/1."+secret+"?passkey="+secret, 0, nil); err != nil {
+		t.Fatal(err)
+	}
+	parent.End()
+
+	for _, h := range []string{"Traceparent", "Tracestate", "Baggage"} {
+		if v := headers.Get(h); v != "" {
+			t.Errorf("site received %s: %q", h, v)
+		}
+	}
+	names := map[string]sdktrace.ReadOnlySpan{}
+	for _, s := range rec.Ended() {
+		names[s.Name()] = s
+		if strings.Contains(s.Status().Description, secret) {
+			t.Errorf("span %q status carries the key", s.Name())
+		}
+		for _, a := range s.Attributes() {
+			if strings.Contains(a.Value.String(), secret) || strings.Contains(a.Value.String(), "/rss/") {
+				t.Errorf("span %q attribute %s = %q carries the URL", s.Name(), a.Key, a.Value.String())
+			}
+		}
+	}
+	for _, want := range []string{"rss2torznab.tracker.request", "rss2torznab.gate.acquire", "GET"} {
+		if _, ok := names[want]; !ok {
+			t.Errorf("no %q span; got %v", want, keys(names))
+		}
+	}
+	if s, ok := names["GET"]; ok && s.Status().Code != codes.Error {
+		t.Errorf("GET span status = %v, want Error for a 503", s.Status().Code)
+	}
+	if s, ok := names["rss2torznab.tracker.request"]; ok && s.Parent().SpanID() != parent.SpanContext().SpanID() {
+		t.Error("tracker span is not a child of the caller's span")
+	}
+}
+
+func keys(m map[string]sdktrace.ReadOnlySpan) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
 }
