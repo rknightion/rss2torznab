@@ -103,7 +103,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 
 	var cat *catalogue.Catalogue
 	if cfg.Sonarr.URL != "" {
-		cat = catalogue.New(st, cfg.Sonarr.URL, cfg.Sonarr.APIKey)
+		cat = catalogue.New(st, cfg.Sonarr.URL, cfg.Sonarr.APIKey).WithUmbrella(cfg.Sonarr.UmbrellaSeries)
 		if err := cat.Load(ctx); err != nil {
 			log.Warn("catalogue load failed; starting empty", "err", err)
 		}
@@ -276,6 +276,15 @@ func (r renderer) Render(rel model.Release, _ model.Keys, form model.FormSet, na
 	return normalise.Render(p, form, name)
 }
 
+// RenderEpisode implements search.EpisodeRenderer for umbrella series.
+func (r renderer) RenderEpisode(rel model.Release, _ model.Keys, name string, season, episode int) (string, bool) {
+	p := normalise.Parse(rel, r.prof)
+	if !p.OK {
+		return "", false
+	}
+	return normalise.RenderEpisode(p, name, season, episode)
+}
+
 // catalogueAdapter reads the catalogue's current matcher on every call, so a refresh takes effect.
 type catalogueAdapter struct{ c *catalogue.Catalogue }
 
@@ -288,6 +297,29 @@ func (a catalogueAdapter) MatchSeriesType(k model.Keys) (string, string, bool) {
 	}
 	return s.SeriesType, s.Title, true
 }
+
+// The umbrella lookups implement search.Umbrella.
+func (a catalogueAdapter) UmbrellaName(id int64) (string, bool) {
+	return a.c.Matcher().UmbrellaName(id)
+}
+func (a catalogueAdapter) UmbrellaByTitle(q string) (int64, bool) {
+	return a.c.Matcher().UmbrellaByTitle(q)
+}
+func (a catalogueAdapter) UmbrellaEpisodes(id int64, season int) []store.UmbrellaEpisode {
+	return a.c.Matcher().UmbrellaEpisodes(id, season)
+}
+func (a catalogueAdapter) UmbrellaSpan() (model.Date, model.Date, bool) {
+	return a.c.Matcher().UmbrellaSpan()
+}
+func (a catalogueAdapter) MatchUmbrella(h store.Hit) (store.UmbrellaEpisode, bool) {
+	return a.c.Matcher().MatchUmbrella(h)
+}
+
+// Compile-time checks that the service serves umbrella series.
+var (
+	_ search.Umbrella        = catalogueAdapter{}
+	_ search.EpisodeRenderer = renderer{}
+)
 
 type metrics struct {
 	queries, downloads, fallback, defaulted metric.Int64Counter

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/store"
@@ -38,10 +40,35 @@ type Catalogue interface {
 	MatchSeriesType(k model.Keys) (seriesType string, title string, ok bool)
 }
 
+// Umbrella is the optional umbrella-series side of a Catalogue. An umbrella series is a TVDB series
+// whose episodes are separate programmes (season = year); releases name the programme, not the
+// series, so they are matched to its episodes by air date and title. A Catalogue that does not
+// implement Umbrella serves no umbrella items.
+type Umbrella interface {
+	// UmbrellaName returns the Sonarr title of an umbrella series.
+	UmbrellaName(tvdbID int64) (string, bool)
+	// UmbrellaByTitle resolves a query to the one umbrella series with that title or alias.
+	UmbrellaByTitle(q string) (int64, bool)
+	// UmbrellaEpisodes returns one season's episodes of an umbrella series.
+	UmbrellaEpisodes(tvdbID int64, season int) []store.UmbrellaEpisode
+	// UmbrellaSpan returns the first and last air dates of every umbrella episode.
+	UmbrellaSpan() (from, to model.Date, ok bool)
+	// MatchUmbrella returns the umbrella episode a release is.
+	MatchUmbrella(h store.Hit) (store.UmbrellaEpisode, bool)
+}
+
+// EpisodeRenderer is the optional side of a Renderer that renders a release in standard form as
+// episode SxxEyy of a named umbrella series. A Renderer without it serves no umbrella items.
+type EpisodeRenderer interface {
+	RenderEpisode(r model.Release, k model.Keys, name string, season, episode int) (string, bool)
+}
+
 // Store is the part of the store that search uses.
 type Store interface {
 	Search(ctx context.Context, q store.SearchQuery) ([]store.Hit, error)
 	Latest(ctx context.Context, f store.Filter, n int) ([]store.Hit, error)
+	// DatedBetween returns the releases dated (air date, else published UTC date) in [from, to].
+	DatedBetween(ctx context.Context, f store.Filter, from, to model.Date) ([]store.Hit, error)
 	CountItems(ctx context.Context, f store.Filter, twinMask int) (releases, twins int, err error)
 }
 
@@ -147,10 +174,15 @@ type Item struct {
 	Keys    model.Keys
 	Form    model.FormSet // zero when the title is served as raw text
 	Title   string
+	// Umbrella is the umbrella episode the release is served as, or nil.
+	Umbrella *store.UmbrellaEpisode
 }
 
 // FormName is the form query value of the item's download URL.
 func (i Item) FormName() string {
+	if i.Umbrella != nil {
+		return "umbrella"
+	}
 	switch i.Form {
 	case model.FormDaily:
 		return "daily"
@@ -169,6 +201,9 @@ var formOrder = []model.FormSet{model.FormStandard, model.FormDaily, model.FormP
 // and each other form of the same release a suffix.
 func (i Item) GUID() string {
 	g := fmt.Sprintf("rss2torznab-%d", i.Release.TorrentID)
+	if e := i.Umbrella; e != nil {
+		return fmt.Sprintf("%s-umbrella-%d-S%02dE%02d", g, e.TVDBID, e.Season, e.Episode)
+	}
 	if i.Form == 0 || i.Form == firstForm(i.Keys.Forms) {
 		return g
 	}
@@ -198,12 +233,22 @@ type Searcher struct {
 	rend Renderer
 	cat  Catalogue
 	opts Options
+	// umb and erend are set when cat and rend can serve umbrella series.
+	umb    Umbrella
+	erend  EpisodeRenderer
+	counts countCache
 }
 
 // New builds a Searcher. cat may be nil.
 func New(st Store, fold Folder, rend Renderer, cat Catalogue, opts Options) *Searcher {
 	opts.TypeCategories = maps.Clone(opts.TypeCategories)
-	return &Searcher{st: st, fold: fold, rend: rend, cat: cat, opts: opts}
+	s := &Searcher{st: st, fold: fold, rend: rend, cat: cat, opts: opts}
+	u, uok := cat.(Umbrella)
+	e, eok := rend.(EpisodeRenderer)
+	if uok && eok {
+		s.umb, s.erend = u, e
+	}
+	return s
 }
 
 // CategoryOf returns the Torznab category the deployment maps a site type to.
@@ -260,7 +305,8 @@ func (s *Searcher) Do(ctx context.Context, p Params) (Result, error) {
 			// The whole filtered store was read, so the count is exact.
 			res.Total = len(items)
 		} else {
-			// An upper estimate: it counts a catalogue-matched twin as two items.
+			// An upper estimate: it counts a catalogue-matched twin as two items, and an umbrella
+			// match whose title cannot be rendered as one.
 			total, err := s.rssTotal(ctx, filter)
 			if err != nil {
 				return res, err
@@ -273,6 +319,11 @@ func (s *Searcher) Do(ctx context.Context, p Params) (Result, error) {
 			return res, err
 		}
 		items = s.expand(hits, pl)
+		extra, err := s.umbrellaSearch(ctx, p, filter, items)
+		if err != nil {
+			return res, err
+		}
+		items = append(items, extra...)
 		res.Total = len(items)
 	}
 	if offset >= len(items) {
@@ -283,7 +334,8 @@ func (s *Searcher) Do(ctx context.Context, p Params) (Result, error) {
 }
 
 // rssTotal counts items in the whole filtered store: one per release, plus one for each extra form of
-// a release that has two (standard and daily, or daily and one-off).
+// a release that has two (standard and daily, or daily and one-off), plus one for each release that
+// matches an umbrella episode.
 func (s *Searcher) rssTotal(ctx context.Context, f store.Filter) (int, error) {
 	n, twins, err := s.st.CountItems(ctx, f, int(model.FormStandard|model.FormDaily))
 	if err != nil {
@@ -293,7 +345,163 @@ func (s *Searcher) rssTotal(ctx context.Context, f store.Filter) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return n + twins + twins2, nil
+	umb, err := s.umbrellaCount(ctx, f, fmt.Sprintf("%v|%d|%d|%d", f, n, twins, twins2))
+	if err != nil {
+		return 0, err
+	}
+	return n + twins + twins2 + umb, nil
+}
+
+// umbrellaCountTTL bounds how long a cached umbrella count is reused while the store's counts are
+// unchanged. Counting reads every dated release, which is slow on a large store, and RSS is polled
+// often; a count a few minutes stale only shifts an estimated total.
+const umbrellaCountTTL = 15 * time.Minute
+
+// countCache holds the last umbrella count and the counts and span it was taken for.
+type countCache struct {
+	mu  sync.Mutex
+	key string
+	n   int
+	exp time.Time
+}
+
+// addDays moves a date by n days.
+func addDays(d model.Date, n int) model.Date {
+	t := time.Date(d.Year, time.Month(d.Month), d.Day, 0, 0, 0, 0, time.UTC).AddDate(0, 0, n)
+	return model.Date{Year: t.Year(), Month: int(t.Month()), Day: t.Day()}
+}
+
+// umbrellaCandidates reads the releases that could be an episode aired from first to last: dated
+// from the day before first to two days after last (the matching window).
+func (s *Searcher) umbrellaCandidates(ctx context.Context, f store.Filter, first, last model.Date) ([]store.Hit, error) {
+	return s.st.DatedBetween(ctx, f, addDays(first, -1), addDays(last, 2))
+}
+
+// umbrellaCount counts the releases in the filtered store that match an umbrella episode. base
+// identifies the filter and the store's counts; a count taken for the same base and episode span
+// within umbrellaCountTTL is reused.
+func (s *Searcher) umbrellaCount(ctx context.Context, f store.Filter, base string) (int, error) {
+	if s.umb == nil {
+		return 0, nil
+	}
+	first, last, ok := s.umb.UmbrellaSpan()
+	if !ok {
+		return 0, nil
+	}
+	key := base + "|" + first.String() + "|" + last.String()
+	now := time.Now()
+	s.counts.mu.Lock()
+	defer s.counts.mu.Unlock()
+	if s.counts.key == key && now.Before(s.counts.exp) {
+		return s.counts.n, nil
+	}
+	hits, err := s.umbrellaCandidates(ctx, f, first, last)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, h := range hits {
+		if _, ok := s.umb.MatchUmbrella(h); ok {
+			n++
+		}
+	}
+	s.counts.key, s.counts.n, s.counts.exp = key, n, now.Add(umbrellaCountTTL)
+	return n, nil
+}
+
+// umbrellaSearch answers a tvsearch for an umbrella series, named by tvdbid or by a title or alias
+// in q, with a season and optionally a numeric episode: the releases matching those episodes, each
+// served as the umbrella series' episode. Releases already in items are left out. Any other request
+// gets nothing.
+func (s *Searcher) umbrellaSearch(ctx context.Context, p Params, f store.Filter, items []Item) ([]Item, error) {
+	if s.umb == nil || p.T != "tvsearch" || p.Season == nil || (p.Ep != nil && p.Ep.IsDate) {
+		return nil, nil
+	}
+	var id int64
+	var ok bool
+	switch {
+	case p.TVDBID != nil:
+		id = *p.TVDBID
+	case strings.TrimSpace(p.Q) != "":
+		if id, ok = s.umb.UmbrellaByTitle(p.Q); !ok {
+			return nil, nil
+		}
+	default:
+		return nil, nil
+	}
+	name, ok := s.umb.UmbrellaName(id)
+	if !ok {
+		return nil, nil
+	}
+	type key struct{ season, episode int }
+	want := map[key]bool{}
+	var first, last model.Date
+	for _, e := range s.umb.UmbrellaEpisodes(id, *p.Season) {
+		if p.Ep != nil && e.Episode != p.Ep.Number {
+			continue
+		}
+		if len(want) == 0 || e.AirDate.String() < first.String() {
+			first = e.AirDate
+		}
+		if len(want) == 0 || e.AirDate.String() > last.String() {
+			last = e.AirDate
+		}
+		want[key{e.Season, e.Episode}] = true
+	}
+	if len(want) == 0 {
+		return nil, nil
+	}
+	hits, err := s.umbrellaCandidates(ctx, f, first, last)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[int64]bool{}
+	for _, it := range items {
+		seen[it.Release.TorrentID] = true
+	}
+	var out []Item
+	for _, h := range hits {
+		if seen[h.Release.TorrentID] {
+			continue
+		}
+		e, ok := s.umb.MatchUmbrella(h)
+		if !ok || e.TVDBID != id || !want[key{e.Season, e.Episode}] {
+			continue
+		}
+		if it, ok := s.umbrellaItem(h, e, name); ok {
+			out = append(out, it)
+		}
+	}
+	return out, nil
+}
+
+// umbrellaItem serves a release as episode e of the umbrella series called name, with that
+// series' TVDB id.
+func (s *Searcher) umbrellaItem(h store.Hit, e store.UmbrellaEpisode, name string) (Item, bool) {
+	t, ok := s.erend.RenderEpisode(h.Release, h.Keys, name, e.Season, e.Episode)
+	if !ok {
+		return Item{}, false
+	}
+	r := h.Release
+	id := e.TVDBID
+	r.TVDBID, r.TVDBSource = &id, model.TVDBSourceCatalogue
+	return Item{Release: r, Keys: h.Keys, Form: model.FormStandard, Title: t, Umbrella: &e}, true
+}
+
+// rssUmbrella returns the umbrella item of a listed release, if it matches an umbrella episode.
+func (s *Searcher) rssUmbrella(h store.Hit) (Item, bool) {
+	if s.umb == nil {
+		return Item{}, false
+	}
+	e, ok := s.umb.MatchUmbrella(h)
+	if !ok {
+		return Item{}, false
+	}
+	name, ok := s.umb.UmbrellaName(e.TVDBID)
+	if !ok {
+		return Item{}, false
+	}
+	return s.umbrellaItem(h, e, name)
 }
 
 func (s *Searcher) isCountry(tok string) bool {
@@ -382,7 +590,8 @@ func (s *Searcher) plan(p Params, f store.Filter) (plan, bool) {
 
 func pad(s string) string { return " " + strings.TrimSpace(s) + " " }
 
-// expand turns hits into items in order: each release's forms in a fixed order.
+// expand turns hits into items in order: each release's forms in a fixed order, and in RSS its
+// umbrella item after them.
 func (s *Searcher) expand(hits []store.Hit, pl plan) []Item {
 	items := make([]Item, 0, len(hits))
 	for _, h := range hits {
@@ -390,6 +599,11 @@ func (s *Searcher) expand(hits []store.Hit, pl plan) []Item {
 			continue
 		}
 		items = append(items, s.itemsFor(h, pl)...)
+		if pl.shape == shapeRSS {
+			if it, ok := s.rssUmbrella(h); ok {
+				items = append(items, it)
+			}
+		}
 	}
 	return items
 }

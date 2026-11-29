@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/rknightion/rss2torznab/internal/catalogue"
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/store"
 )
@@ -61,6 +62,16 @@ func (Renderer) Render(r model.Release, k model.Keys, form model.FormSet, name s
 		tok = fmt.Sprintf("%d", deref(k.Year))
 	}
 	return name + "." + tok + ".1080p.HDTV.h264-GRP", true
+}
+
+// RenderEpisode implements search.EpisodeRenderer the way the real normaliser does: the series name
+// with brackets dropped and words joined by dots, then SxxEyy and the fake's quality tokens.
+func (Renderer) RenderEpisode(_ model.Release, k model.Keys, name string, season, episode int) (string, bool) {
+	if k.Forms == 0 {
+		return "", false
+	}
+	name = strings.Join(strings.Fields(strings.NewReplacer("(", " ", ")", " ").Replace(name)), ".")
+	return fmt.Sprintf("%s.S%02dE%02d.1080p.HDTV.h264-GRP", name, season, episode), true
 }
 
 func deref(p *int) int {
@@ -121,6 +132,42 @@ func (c Catalogue) MatchSeriesType(k model.Keys) (string, string, bool) {
 	}
 	return hit.SeriesType, hit.Title, true
 }
+
+// Live adapts a real catalogue matcher to search.Catalogue and search.Umbrella. M is called on every
+// lookup, so a test can swap the matcher the way a catalogue refresh does.
+type Live struct{ M func() *catalogue.Matcher }
+
+// TitlesFor implements search.Catalogue.
+func (l Live) TitlesFor(id int64) []string { return l.M().TitlesFor(id) }
+
+// SeriesType implements search.Catalogue.
+func (l Live) SeriesType(id int64) string { return l.M().SeriesType(id) }
+
+// MatchSeriesType implements search.Catalogue.
+func (l Live) MatchSeriesType(k model.Keys) (string, string, bool) {
+	s, ok := l.M().Match(k)
+	if !ok {
+		return "", "", false
+	}
+	return s.SeriesType, s.Title, true
+}
+
+// UmbrellaName implements search.Umbrella.
+func (l Live) UmbrellaName(id int64) (string, bool) { return l.M().UmbrellaName(id) }
+
+// UmbrellaByTitle implements search.Umbrella.
+func (l Live) UmbrellaByTitle(q string) (int64, bool) { return l.M().UmbrellaByTitle(q) }
+
+// UmbrellaEpisodes implements search.Umbrella.
+func (l Live) UmbrellaEpisodes(id int64, season int) []store.UmbrellaEpisode {
+	return l.M().UmbrellaEpisodes(id, season)
+}
+
+// UmbrellaSpan implements search.Umbrella.
+func (l Live) UmbrellaSpan() (model.Date, model.Date, bool) { return l.M().UmbrellaSpan() }
+
+// MatchUmbrella implements search.Umbrella.
+func (l Live) MatchUmbrella(h store.Hit) (store.UmbrellaEpisode, bool) { return l.M().MatchUmbrella(h) }
 
 // Spec describes one seeded release and its hand-written keys.
 type Spec struct {

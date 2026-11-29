@@ -159,6 +159,19 @@ func Render(p Parsed, f model.FormSet, name string) (string, bool) {
 	return out, true
 }
 
+// RenderEpisode renders a placed release in standard form as episode SxxEyy of the named series
+// (an umbrella series), whatever its own forms: the name, season and episode replace its own, and
+// its country, REPACK, resolution, source, codec and group are kept as the standard form keeps
+// them. p is not changed. It returns "", false for an unplaced release or a name with no words.
+func RenderEpisode(p Parsed, name string, season, episode int) (string, bool) {
+	if !p.OK || name == "" {
+		return "", false
+	}
+	p.Season, p.EpisodeFrom, p.EpisodeTo = &season, &episode, &episode
+	p.Forms |= model.FormStandard
+	return Render(p, model.FormStandard, name)
+}
+
 func appendCountry(parts []string, p Parsed) []string {
 	if c := onlyAlnum(p.Country); c != "" {
 		return append(parts, c)
