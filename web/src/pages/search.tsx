@@ -1,0 +1,108 @@
+import * as React from "react"
+
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
+import { useApi, type SearchPage as Results } from "@/lib/api"
+import { absolute, bytes, plural, relative } from "@/lib/format"
+import { link, withParams } from "@/lib/route"
+import { navigate } from "@/lib/use-route"
+import { Cell, DataTable, freshness, IdLink, Loading, Message, Pager, Row, TimeCell } from "@/parts/parts"
+
+const FIELDS = [
+  { name: "q", label: "Query", width: "w-64", hint: "programme name" },
+  { name: "tvdbid", label: "TVDB id", width: "w-28", hint: "81189" },
+  { name: "season", label: "Season", width: "w-24", hint: "2 or 2026" },
+  { name: "ep", label: "Episode", width: "w-28", hint: "3 or 11/29" },
+]
+
+/** Runs the query a Torznab client would, against the same code, and shows what it would be given. */
+export function SearchPage({ params, now }: { params: URLSearchParams; now: number }) {
+  const ran = params.has("t")
+  const page = Math.max(1, Number(params.get("page")) || 1)
+  const query = new URLSearchParams(params)
+  query.delete("page")
+  query.set("offset", String((page - 1) * 100))
+  const res = useApi<Results>(ran ? `search?${query}` : null)
+  const d = res.data
+
+  const submit = (e: React.SyntheticEvent<HTMLFormElement>) => {
+    e.preventDefault()
+    const form = new FormData(e.currentTarget)
+    const values: Record<string, string> = {}
+    for (const [k, v] of form) values[k] = String(v).trim()
+    const to = link("search", values)
+    if (to === window.location.hash) res.reload()
+    else navigate(to)
+  }
+
+  return (
+    <div className="flex h-full flex-col">
+      {/* Remounted when the address changes, so Back restores what was typed. */}
+      <form key={params.toString()} onSubmit={submit} className="flex flex-wrap items-end gap-3 border-b border-border bg-surface px-6 py-3">
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="search-t">Function</Label>
+          <NativeSelect id="search-t" name="t" className="w-32" defaultValue={params.get("t") ?? "tvsearch"}>
+            <NativeSelectOption value="tvsearch">tvsearch</NativeSelectOption>
+            <NativeSelectOption value="search">search</NativeSelectOption>
+          </NativeSelect>
+        </div>
+        {FIELDS.map((f) => (
+          <div key={f.name} className={`flex flex-col gap-2 ${f.width}`}>
+            <Label htmlFor={`search-${f.name}`}>{f.label}</Label>
+            <Input id={`search-${f.name}`} name={f.name} className="font-mono text-xs" placeholder={f.hint} defaultValue={params.get(f.name) ?? ""} />
+          </div>
+        ))}
+        <Button type="submit">Run search</Button>
+        {d && ran ? (
+          <span className="ml-auto self-center font-mono text-xs text-ink-muted tabular-nums">
+            {plural(d.total, "item")} · {freshness(res.at, res.refreshing)}
+          </span>
+        ) : null}
+      </form>
+      {!ran ? (
+        <Message>Run a search to see exactly what a Torznab client would be given. It reads the store and sends nothing to the site.</Message>
+      ) : res.error ? (
+        <div role="alert" className="flex flex-1">
+          <Message>{res.error}</Message>
+        </div>
+      ) : !d ? (
+        <Loading />
+      ) : d.items.length === 0 ? (
+        <Message>No items match this search. Try fewer words, or leave out the season and episode.</Message>
+      ) : (
+        <DataTable
+          fill
+          columns={[
+            { label: "Title" },
+            { label: "Form", width: "w-28" },
+            { label: "Category", width: "w-24" },
+            { label: "TVDB id", width: "w-24" },
+            { label: "Size", width: "w-24", right: true },
+            { label: "Published", width: "w-32" },
+          ]}
+        >
+          {d.items.map((it) => {
+            const href = link(`releases/${it.id}`)
+            return (
+              <Row key={it.guid} href={href}>
+                <Cell>
+                  <IdLink href={href} title={it.guid}>
+                    {it.title}
+                  </IdLink>
+                </Cell>
+                <Cell>{it.form}</Cell>
+                <Cell className="font-mono text-xs tabular-nums">{it.category}</Cell>
+                <Cell className="font-mono text-xs tabular-nums">{it.tvdb_id ?? <span className="text-ink-muted">none</span>}</Cell>
+                <Cell className="text-right font-mono text-xs tabular-nums">{bytes(it.size_bytes)}</Cell>
+                <TimeCell title={absolute(it.published_at)}>{relative(it.published_at, now)}</TimeCell>
+              </Row>
+            )
+          })}
+        </DataTable>
+      )}
+      {d && ran && !res.error ? <Pager page={page} pageSize={d.page_size} total={d.total} href={(p) => withParams("search", params, { page: p })} /> : null}
+    </div>
+  )
+}

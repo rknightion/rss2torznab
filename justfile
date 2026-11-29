@@ -60,8 +60,28 @@ semconv-check:
     diff docs/telemetry.md "$out/markdown/telemetry.md"
     echo "semconv: generated files are current"
 
-# Build the binary into bin/
-build:
+_web-install:
+    cd web && npm ci --ignore-scripts --no-audit --no-fund
+
+# Build the web interface into internal/webui/dist, which the binary embeds
+web-build: _web-install
+    cd web && npm run build
+
+# Check the web interface: vendored design files unedited, types, tests
+web-check: _web-install
+    node web/vendor-design.mjs --check
+    cd web && npm run typecheck && npm test
+
+# Serve the web interface with live reload; RSS2TORZNAB_DEV names the server it talks to
+web-dev: _web-install
+    cd web && npm run dev
+
+# Copy the design system again from a checkout of it
+design-sync path="../design-system":
+    node web/vendor-design.mjs {{ path }}
+
+# Build the binary into bin/, web interface included
+build: web-build
     CGO_ENABLED=0 go build -trimpath -o bin/rss2torznab ./cmd/rss2torznab
 
 # Build the container image for the local platform

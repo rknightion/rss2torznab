@@ -1,0 +1,33 @@
+{
+  "commit": "a3fa63ce0e837409bc9ee957064ab05ed4258bcc",
+  "files": {
+    ".claude/skills/design-system/SKILL.md": "8533692823bd83b2b0389ea3d10b18b326da3436efda0c62b749c74d61216377",
+    "DESIGN.md": "f64e5ad94d7fd5cd76dd8900cc52368418b50c3b8462159cfd64fadf91b0c2c4",
+    "web/src/assets/mark.svg": "60ce039e7901c2dc56f45b31698d64744f975a850de319faf9170092d339e3d0",
+    "web/src/components/blocks/app-shell.tsx": "b57f384a1bd03017895c74745555f20bb68f71236d80c4dc569a8d6e906df2f6",
+    "web/src/components/blocks/detail-page.tsx": "1464e59ab765161322309e8fc32e107677aa567c8c4e9d172fa016872b9e942a",
+    "web/src/components/blocks/fact-strip.tsx": "2b9500539dd07b467b2e57ff259f19b7e0123d260122e9207745b24624b04510",
+    "web/src/components/blocks/health-banner.tsx": "ab91bbc7e9a7121b05e1e929ec786476bec6f95ef48667ca74ac88b27e8c7da5",
+    "web/src/components/blocks/list-page.tsx": "c5cc1ac6666c9e44ceca8c2fba5d0fbaf95313d333fb69e66874634dab584272",
+    "web/src/components/ui/button.tsx": "ad56eabaad41f96bf9cce12e88f505adcf7456c4b5a953ed51a508ab9bfd6798",
+    "web/src/components/ui/checkbox.tsx": "81ae37f96afd9812f7dc4faf19d834a34f12d6a4e2a6b2cd037a5927eed4dd23",
+    "web/src/components/ui/input.tsx": "f7d6ecff9a4d631feeaf401c02bb87e26ddb38131c55d15a43b9290747390847",
+    "web/src/components/ui/label.tsx": "fc58859ab5ee622b2fe853a6501a0ed8008d022ab34a4f0bf98bb7324c5b3619",
+    "web/src/components/ui/meter.tsx": "12d97849cbbab65731df70b6eb13e82b0de9dc975b773a2c170080a335d78154",
+    "web/src/components/ui/native-select.tsx": "81c736c7761bdd58371455a0744cee54f08a6ededfbde2e8e58b68ae24d574cf",
+    "web/src/components/ui/skeleton.tsx": "8110bba70d0cb9fe968c0b7bd092ad12258caef40b028b4a87f402bdab907faf",
+    "web/src/components/ui/status-word.tsx": "afc3f78d296d59345873ffe10def3e8e6d65fbb0bbd35b8dbb81b6aaca431ed4",
+    "web/src/components/ui/table.tsx": "babb4e646b7b08db4172ae4ebcc3831ecc8aa278b2e00a79228ca3cc14cf7293",
+    "web/src/components/ui/tabs.tsx": "50601bf73389da983153fbea5951cabbf8b97afe431c8de101bd1befba2db676",
+    "web/src/fonts.css": "4e22c187dd90b0e25a3cdbb873e3ec80eee1e081a7997d533f2b7c1a16c5d8d3",
+    "web/src/fonts/OFL-hanken-grotesk.txt": "e02ccb89a86839b22feff7872ff5cc355cc0f58318d29eee20e2cf83a612f16d",
+    "web/src/fonts/OFL-jetbrains-mono.txt": "a76abf002c49097d146e86740a3105a5d00450b1592e820a1109a8c5680cd697",
+    "web/src/fonts/hanken-grotesk-latin-ext.woff2": "a1376a563717f1efa2f5286ab23da2b61ae8dec827a77b97adfa01cad4ec4ee2",
+    "web/src/fonts/hanken-grotesk-latin.woff2": "1f21c6eaa0000f3329cfcfac966b43d5bebf5aa610303e33294ac31bc6f4bb59",
+    "web/src/fonts/jetbrains-mono-latin-ext.woff2": "9c38cb2d0d2d93c1ee6e21fa78db76f13ea7e15e15cc64214c7ca89b6aaa35c4",
+    "web/src/fonts/jetbrains-mono-latin.woff2": "2c32b9b3ee358c119e210f6f5195f9bd34894d78a785ff2e95d60e718e400af4",
+    "web/src/lib/utils.ts": "7c8c3dfc0cdd370d44932828eb067ef771c8fe7996693221d5d4b90af6d54f2d",
+    "web/src/theme.css": "de755f174552c423b6e8a9dde4599b96baec2d450661f8a085bb0cd07ba710b0",
+    "web/src/tokens.css": "f3575d8b05be82244fcda4b0ab2794cbbcc99879c090d31a1163aafde1d5811a"
+  }
+}

@@ -1,0 +1,30 @@
+@import "./theme.css";
+@import "./fonts.css";
+
+@layer base {
+  html {
+    color-scheme: light;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+  }
+  body {
+    background: var(--color-bg-canvas);
+    color: var(--color-fg-default);
+    font-family: var(--font-family-sans);
+    font-size: var(--font-size-md);
+  }
+  * {
+    border-color: var(--color-border-default);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

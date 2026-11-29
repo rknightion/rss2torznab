@@ -189,6 +189,10 @@ func nonNeg(s string) (int, bool) {
 // longer one is refused at the edge with error 201 before any work is done.
 const MaxQBytes = 512
 
+// ParseParams validates Torznab query parameters for function t ("search" or "tvsearch"), by the same
+// rules as /api. The returned string is the bad parameter's name, or "".
+func ParseParams(t string, q map[string][]string) (search.Params, string) { return parseParams(t, q) }
+
 // parseParams validates the query. The returned string is the bad parameter's name.
 func parseParams(t string, q map[string][]string) (search.Params, string) {
 	get := func(k string) string {

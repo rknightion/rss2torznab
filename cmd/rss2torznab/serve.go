@@ -36,6 +36,7 @@ import (
 	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
 	"github.com/rknightion/rss2torznab/internal/torznab"
 	"github.com/rknightion/rss2torznab/internal/tracker"
+	"github.com/rknightion/rss2torznab/internal/webui"
 )
 
 func init() { subcommands["serve"] = runServe }
@@ -209,7 +210,10 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		Logger:       log,
 	}, torznab.Deps{Search: srch, Releases: st, Fetch: client, Source: ad, Health: hc})
 
-	httpSrv := &http.Server{Addr: cfg.Listen, Handler: otelhttp.NewHandler(srv.Handler(), "rss2torznab"), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 120 * time.Second}
+	ui := webui.New(webui.Config{App: cfg, Profile: prof, Version: version, Commit: commit, BuildDate: buildDate, Logger: log},
+		webui.Deps{Store: st, Catalogue: cat, Search: srch, Gate: gate.State, Torrent: srv.ServeTorrent})
+
+	httpSrv := &http.Server{Addr: cfg.Listen, Handler: otelhttp.NewHandler(routes(srv.Handler(), ui.Handler()), "rss2torznab"), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 120 * time.Second}
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.ListenAndServe() }()
 	log.Info("rss2torznab started", "version", version, "listen", cfg.Listen, "feeds", names, "catalogue", cat != nil)
@@ -228,6 +232,16 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	_ = httpSrv.Shutdown(sctx)
 	cancel()
 	return nil
+}
+
+// routes sends the Torznab side's paths to it and everything else to the web interface.
+func routes(api, ui http.Handler) http.Handler {
+	mux := http.NewServeMux()
+	for _, p := range []string{"/api", "/download/", "/health"} {
+		mux.Handle(p, api)
+	}
+	mux.Handle("/", ui)
+	return mux
 }
 
 // runBackups writes a VACUUM INTO snapshot once a day and keeps cfg.Backup.Keep of them.

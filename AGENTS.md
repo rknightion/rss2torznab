@@ -21,6 +21,13 @@ answers Torznab queries from the store. It is the only thing that sends requests
   enforced in code and must stay enforced.
 - Site-specific values (category map, title rules, release group) live in the deployment's config
   file, never in code or examples.
+- The web interface is a React app in `web/`, served by `internal/webui` from an embedded build.
+  Read `DESIGN.md` and the `design-system` skill before changing it. The files listed in
+  `web/design-system.lock.json` are vendored: never edit them here (`just web-check` fails); change
+  the design system, then run `just design-sync`. Colour comes from tokens only.
+- Every `/ui/api` route except sign-in, sign-out and the session check goes in `private()`, so it
+  needs a session. Settings are an allow-list and never show a secret. The interface never triggers
+  a poll or any other tracker request except a torrent download through `ServeTorrent`.
 - Telemetry is schema-first. Every custom metric and attribute is defined in the Weaver registry
   in `telemetry/registry`; code uses the generated names in `internal/telemetry/semconv`, never a
   string literal. Edit the registry, run `just semconv` (needs Docker) and commit the generated
