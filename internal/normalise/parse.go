@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 1
+const Version = 2
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search) and the profile fields are set, and the caller serves Raw.
@@ -53,7 +53,9 @@ var (
 	reRepackWord  = regexp.MustCompile(`(?i)\brepack\b`)
 	rePackPhrase  = regexp.MustCompile(`(?i)\b(?:daily|weekly|monthly|yearly|annual)\s+pack\b`)
 	reSpaces      = regexp.MustCompile(`\s+`)
-	reEp          = regexp.MustCompile(`(?i)\bs(\d{1,4})e(\d{1,4})(?:-e?(\d{1,4}))?\b`)
+	reEp          = regexp.MustCompile(`(?i)\bs(\d{1,4})e(\d{1,4})(?:(?:-e?|e)(\d{1,4}))?\b`)
+	reNxM         = regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{2,3})\b`)
+	reSeriesEp    = regexp.MustCompile(`(?i)^\s*(?:[-–—:,]\s*)?(?:episode|ep)\.?\s*(\d{1,4})\b`)
 	reSeriesN     = regexp.MustCompile(`(?i)\bseries\s+(\d{1,3})\b`)
 	reSeriesBare  = regexp.MustCompile(`(?i)\bseries\b`)
 	reSOnly       = regexp.MustCompile(`\bS(\d{1,3})\b`)
@@ -61,7 +63,7 @@ var (
 	reParenStart  = regexp.MustCompile(`(?i)^\s*(?:\d|(?:` + monthAlt + `)\b)`)
 	reParenDate   = regexp.MustCompile(`\([^()\[\]]*\b\d{4}\b[^()\[\]]*\)?`)
 	reParenYear   = regexp.MustCompile(`\(\s*((?:19|20)\d\d)\s*\)`)
-	reEpisodeMark = regexp.MustCompile(`(?i)\bs\d{1,4}e\d{1,4}\b|\bseries\s+\d{1,3}\b`)
+	reEpisodeMark = regexp.MustCompile(`(?i)\bs\d{1,4}e\d{1,4}\b|\b\d{1,2}x\d{2,3}\b|\bseries\s+\d{1,3}\b`)
 	reFourDigits  = regexp.MustCompile(`\b\d{4}\b`)
 	reYear        = regexp.MustCompile(`\b((?:19|20)\d\d)\b`)
 	reDayFirst    = regexp.MustCompile(`(?i)\b(\d{1,2})(?:st|nd|rd|th)?[\s-]+(` + monthAlt + `)\b\.?[\s-]+(\d{4})\b`)
@@ -103,7 +105,9 @@ type marker struct {
 	sub      []string // submatches of the marker, for kindEp and kindSeriesN
 }
 
-// findMarker returns the earliest place where the series name ends.
+// findMarker returns the earliest place where the series name ends. An explicit episode marker
+// (SxxEyy or NxMM) wins over any "Series N", "SN" or "Series" earlier in the text: those are then
+// part of the series name ("World Series of Poker S01E01", "Agent S2 S01E01").
 func findMarker(s string) marker {
 	best := marker{kind: kindNone, pos: len(s) + 1}
 	consider := func(m marker) {
@@ -111,17 +115,25 @@ func findMarker(s string) marker {
 			best = m
 		}
 	}
+	explicit := false
 	if m := reEp.FindStringSubmatchIndex(s); m != nil {
 		consider(marker{kindEp, m[0], m[1], submatches(s, m)})
+		explicit = true
 	}
-	if m := reSeriesN.FindStringSubmatchIndex(s); m != nil {
-		consider(marker{kindSeriesN, m[0], m[1], submatches(s, m)})
+	if m := reNxM.FindStringSubmatchIndex(s); m != nil {
+		consider(marker{kindEp, m[0], m[1], append(submatches(s, m), "")})
+		explicit = true
 	}
-	if m := reSeriesBare.FindStringIndex(s); m != nil {
-		consider(marker{kind: kindSeriesBare, pos: m[0], end: m[1]})
-	}
-	if m := reSOnly.FindStringSubmatchIndex(s); m != nil {
-		consider(marker{kindSeasonOnly, m[0], m[1], submatches(s, m)})
+	if !explicit {
+		if m := reSeriesN.FindStringSubmatchIndex(s); m != nil {
+			consider(marker{kindSeriesN, m[0], m[1], submatches(s, m)})
+		}
+		if m := reSeriesBare.FindStringIndex(s); m != nil {
+			consider(marker{kind: kindSeriesBare, pos: m[0], end: m[1]})
+		}
+		if m := reSOnly.FindStringSubmatchIndex(s); m != nil {
+			consider(marker{kindSeasonOnly, m[0], m[1], submatches(s, m)})
+		}
 	}
 	if pos := findParenMarker(s); pos >= 0 {
 		consider(marker{kind: kindParen, pos: pos, end: pos})
@@ -241,6 +253,11 @@ func findDates(s string) []model.Date {
 
 func intPtr(n int) *int { return &n }
 
+// isPackType reports whether the site type names a season-pack category ("SD Pack", "HD1080p Pack").
+func isPackType(t string) bool {
+	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(t)), " pack")
+}
+
 // Parse takes a stored release apart under the site profile.
 func Parse(r model.Release, p Profile) Parsed {
 	base := Parsed{Raw: r.RawTitle, Group: p.ReleaseGroup, ProfileHash: p.Hash}
@@ -269,6 +286,7 @@ func Parse(r model.Release, p Profile) Parsed {
 	var epTitle, extras, tail string
 	head := s[:m.pos]
 	epLike := m.kind == kindEp || m.kind == kindSeriesN || m.kind == kindSeasonOnly || m.kind == kindSeriesBare
+	seriesMarked, hasTitle := false, false
 	switch m.kind {
 	case kindEp:
 		season, _ := strconv.Atoi(m.sub[1])
@@ -283,10 +301,18 @@ func Parse(r model.Release, p Profile) Parsed {
 		out.Season, out.EpisodeFrom, out.EpisodeTo = intPtr(season), intPtr(from), intPtr(to)
 	case kindSeriesN, kindSeasonOnly:
 		n, _ := strconv.Atoi(m.sub[1])
-		out.Season, out.IsPack = intPtr(n), true
+		out.Season, seriesMarked = intPtr(n), true
 	}
 	if epLike {
 		rest := s[m.end:]
+		if seriesMarked {
+			// "Series 2 Episode 3" is an episode, not a pack.
+			if g := reSeriesEp.FindStringSubmatchIndex(rest); g != nil {
+				ep, _ := strconv.Atoi(rest[g[2]:g[3]])
+				out.EpisodeFrom, out.EpisodeTo = intPtr(ep), intPtr(ep)
+				rest = rest[g[1]:]
+			}
+		}
 		b := len(rest)
 		if i := findParenMarker(rest); i >= 0 {
 			b = i
@@ -300,8 +326,11 @@ func Parse(r model.Release, p Profile) Parsed {
 			var moved string
 			epTitle, moved = stripTrailingTech(strings.Trim(mid, nameTrim))
 			extras += moved
+			hasTitle = epTitle != ""
 		} else {
 			extras += " " + mid
+			residue, _ := stripTrailingTech(mid)
+			hasTitle = strings.Trim(residue, nameTrim) != ""
 		}
 	} else {
 		tail = s[m.pos:]
@@ -358,6 +387,21 @@ func Parse(r model.Release, p Profile) Parsed {
 		out.Repack = true
 	}
 	out.applyTech(tech, r.Type)
+
+	// A "Series N" or "SN" title is a season pack only in a pack site type, or when nothing after
+	// the marker names an episode: no episode number, no episode title and no single air date.
+	// Anything else is one episode of that series. Its season is dropped (the episode is unknown) and
+	// it is served by air date, or left unplaced.
+	if seriesMarked && out.EpisodeFrom == nil {
+		switch {
+		case isPackType(r.Type) || (!hasTitle && out.AirDate == nil):
+			out.IsPack = true
+		case out.AirDate != nil:
+			out.Season = nil
+		default:
+			return unplaced
+		}
+	}
 
 	// Forms.
 	if out.Part != nil && p.PartAsEpisode && out.Season == nil {
