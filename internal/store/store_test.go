@@ -257,3 +257,19 @@ func TestCountItemsCountsTwins(t *testing.T) {
 		t.Fatalf("releases %d twins %d %v", r, tw, err)
 	}
 }
+
+func TestGateTimesKeepSubsecondPrecision(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	at := t0.Add(900 * time.Millisecond)
+	if err := s.SaveGate(ctx, ratelimit.GateState{LastRequestAt: at, BlockedUntil: at.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.LoadGate(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !g.LastRequestAt.Equal(at) || !g.BlockedUntil.Equal(at.Add(time.Hour)) {
+		t.Fatalf("restored %s / %s, want %s", g.LastRequestAt, g.BlockedUntil, at)
+	}
+}
