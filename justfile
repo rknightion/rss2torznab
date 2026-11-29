@@ -14,7 +14,7 @@ default:
 
 # Run the tests with the race detector
 test:
-    go test -race ./...
+    CGO_ENABLED=1 go test -race ./...
 
 # Fail if any Go file is not gofmt-formatted
 fmt-check:
