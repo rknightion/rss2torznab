@@ -73,6 +73,7 @@ var (
 	rePartOnly    = regexp.MustCompile(`(?i)^part\s+(\d{1,3})$`)
 	rePartTrail   = regexp.MustCompile(`(?i)^(.*\S)\s+part\s+(\d{1,3})$`)
 	reTrailTech   = regexp.MustCompile(`(?i)[\s-]+` + techTrail + `$`)
+	reTechOnly    = regexp.MustCompile(`(?i)^[\s-]*(?:` + techTrail + `(?:[\s-]+|$))+$`)
 	reBracket     = regexp.MustCompile(`\[([^\[\]]*)\]`)
 	reRes         = regexp.MustCompile(`\b(\d{3,4})p\b`)
 	reSD          = regexp.MustCompile(`\bsd\b`)
@@ -253,9 +254,11 @@ func findDates(s string) []model.Date {
 
 func intPtr(n int) *int { return &n }
 
-// isPackType reports whether the site type names a season-pack category ("SD Pack", "HD1080p Pack").
-func isPackType(t string) bool {
-	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(t)), " pack")
+// namesEpisode reports whether s, after trimming, holds anything but technical words: a remainder of
+// only resolution, source, codec and container words names no episode.
+func namesEpisode(s string) bool {
+	s = strings.Trim(s, nameTrim)
+	return s != "" && !reTechOnly.MatchString(s)
 }
 
 // Parse takes a stored release apart under the site profile.
@@ -326,11 +329,11 @@ func Parse(r model.Release, p Profile) Parsed {
 			var moved string
 			epTitle, moved = stripTrailingTech(strings.Trim(mid, nameTrim))
 			extras += moved
-			hasTitle = epTitle != ""
+			hasTitle = namesEpisode(epTitle)
 		} else {
 			extras += " " + mid
 			residue, _ := stripTrailingTech(mid)
-			hasTitle = strings.Trim(residue, nameTrim) != ""
+			hasTitle = namesEpisode(residue)
 		}
 	} else {
 		tail = s[m.pos:]
@@ -394,7 +397,7 @@ func Parse(r model.Release, p Profile) Parsed {
 	// it is served by air date, or left unplaced.
 	if seriesMarked && out.EpisodeFrom == nil {
 		switch {
-		case isPackType(r.Type) || (!hasTitle && out.AirDate == nil):
+		case p.isPackType(r.Type) || (!hasTitle && out.AirDate == nil):
 			out.IsPack = true
 		case out.AirDate != nil:
 			out.Season = nil
