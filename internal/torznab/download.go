@@ -181,10 +181,11 @@ func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
 			}
 			hash = h
 		}
-		s.dl.put(id, resp.Body)
+		// Record the infohash before caching, so a retry answered from the cache always finds it.
 		if err := s.d.Releases.SetInfohash(ctx, id, hash); err != nil {
 			s.log.Warn("record infohash failed", "id", id, "err", err)
 		}
+		s.dl.put(id, resp.Body)
 		return outcome{status: http.StatusOK, body: resp.Body, metric: "ok"}
 	case tracker.ClassGone:
 		if err := s.d.Releases.MarkGone(ctx, id, s.cfg.Now()); err != nil {
