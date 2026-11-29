@@ -7,7 +7,7 @@
       "description": "Update tool version assignments in the justfile",
       "managerFilePatterns": ["/^justfile$/"],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>[^\\s]+) depName=(?<depName>[^\\s]+)\\s*\\n[a-z_]+_version := \"(?<currentValue>[^\"]+)\""
+        "# renovate: datasource=(?<datasource>[^\\s]+) depName=(?<depName>[^\\s]+)\\s*\\n[a-z_]+_version := \"(?<currentValue>[^\"@]+)(?:@(?<currentDigest>sha256:[a-f0-9]+))?\""
       ]
     }
   ],
@@ -15,7 +15,7 @@
     {
       "description": "Update OpenTelemetry stable and experimental log modules together",
       "matchManagers": ["gomod"],
-      "matchPackageNames": ["go.opentelemetry.io/otel{,/**}"],
+      "matchPackageNames": ["go.opentelemetry.io/otel{,/**}", "go.opentelemetry.io/contrib{,/**}"],
       "groupName": "OpenTelemetry",
       "automerge": false,
       "rebaseWhen": "conflicted"

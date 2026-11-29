@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/metric"
 
 	"github.com/rknightion/rss2torznab/internal/ratelimit"
+	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
 )
 
 // Body caps and default timeouts.
@@ -40,20 +40,27 @@ type Options struct {
 
 // Client is the only HTTP client for the site. Every request goes through the gate.
 type Client struct {
-	reqs metric.Int64Counter
-	gate *ratelimit.Gate
-	hc   *http.Client
-	clk  ratelimit.Clock
-	ua   string
-	poll time.Duration
-	dl   time.Duration
+	reqs     metric.Int64Counter
+	reqDur   metric.Float64Histogram
+	gateWait metric.Float64Histogram
+	gate     *ratelimit.Gate
+	hc       *http.Client
+	clk      ratelimit.Clock
+	ua       string
+	poll     time.Duration
+	dl       time.Duration
 }
 
 // NewClient builds a Client. It sends no cookies and never follows a redirect.
 func NewClient(g *ratelimit.Gate, o Options) *Client {
 	c := &Client{gate: g, hc: o.HTTPClient, clk: o.Clock, ua: o.UserAgent, poll: o.PollTimeout, dl: o.FetchTimeout}
-	c.reqs, _ = otel.Meter("github.com/rknightion/rss2torznab/internal/tracker").Int64Counter("rss2torznab.tracker.requests",
-		metric.WithDescription("Requests sent to the tracker, by purpose and reply class"))
+	m := otel.Meter("github.com/rknightion/rss2torznab/internal/tracker")
+	// Instrument creation only fails on an invalid name, which these are not.
+	c.reqs, _ = m.Int64Counter(semconv.TrackerRequestsName, metric.WithUnit(semconv.TrackerRequestsUnit), metric.WithDescription(semconv.TrackerRequestsDescription))
+	c.reqDur, _ = m.Float64Histogram(semconv.TrackerRequestDurationName, metric.WithUnit(semconv.TrackerRequestDurationUnit), metric.WithDescription(semconv.TrackerRequestDurationDescription),
+		metric.WithExplicitBucketBoundaries(0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30))
+	c.gateWait, _ = m.Float64Histogram(semconv.GateWaitDurationName, metric.WithUnit(semconv.GateWaitDurationUnit), metric.WithDescription(semconv.GateWaitDurationDescription),
+		metric.WithExplicitBucketBoundaries(0, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 120, 300))
 	if c.hc == nil {
 		c.hc = &http.Client{}
 	}
@@ -85,11 +92,14 @@ func (c *Client) ExpectedStart() time.Time { return c.gate.ExpectedStart() }
 // maxWait 0 waits as long as the gate needs. accept decides whether a 200 body is what the caller
 // wanted; a rejected body is a block page. A nil accept accepts every 200.
 func (c *Client) Do(ctx context.Context, p Purpose, url string, maxWait time.Duration, accept func([]byte) error) (Response, error) {
+	queued := time.Now()
 	if err := c.gate.Acquire(ctx, maxWait); err != nil {
 		return Response{}, refusal(p, err)
 	}
 	start := c.clk.Now()
 	began := time.Now()
+	purpose := semconv.TrackerPurposeKey.String(p.String())
+	c.gateWait.Record(ctx, began.Sub(queued).Seconds(), metric.WithAttributes(purpose))
 
 	timeout, bodyCap := c.poll, int64(PollBodyCap)
 	if p == PurposeDownload {
@@ -114,13 +124,16 @@ func (c *Client) Do(ctx context.Context, p Purpose, url string, maxWait time.Dur
 		resp.Class = c.classify(p, resp, truncated, accept)
 		c.applyGateEffect(ctx, resp)
 	}
-	c.reqs.Add(ctx, 1, metric.WithAttributes(attribute.String("purpose", p.String()), attribute.String("result", resp.Class.String())))
+	took := time.Since(began)
+	attrs := metric.WithAttributes(purpose, semconv.TrackerReplyClassKey.String(resp.Class.String()))
+	c.reqs.Add(ctx, 1, attrs)
+	c.reqDur.Record(ctx, took.Seconds(), attrs)
 	slog.Default().LogAttrs(ctx, slog.LevelInfo, "tracker request",
 		slog.String("purpose", p.String()),
 		slog.Time("start", start),
 		slog.String("class", resp.Class.String()),
 		slog.Int("status", resp.Status),
-		slog.Duration("duration", time.Since(began)))
+		slog.Duration("duration", took))
 	return resp, nil
 }
 

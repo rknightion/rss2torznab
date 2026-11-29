@@ -1,0 +1,234 @@
+groups:
+  - id: registry.rss2torznab
+    type: attribute_group
+    brief: Attributes rss2torznab records on its own metrics and spans.
+    attributes:
+      - id: rss2torznab.feed.name
+        type: string
+        stability: development
+        brief: The configured name of the feed being polled.
+        examples: ["latest"]
+      - id: rss2torznab.poll.result
+        type:
+          members:
+            - id: ok
+              value: "ok"
+              brief: "The feed was fetched and stored."
+              stability: development
+            - id: blocked
+              value: "blocked"
+              brief: "The gate refused to send because the site is blocked."
+              stability: development
+            - id: error
+              value: "error"
+              brief: "The request could not be made."
+              stability: development
+            - id: store_error
+              value: "store_error"
+              brief: "The reply could not be stored."
+              stability: development
+            - id: block_page
+              value: "block_page"
+              brief: "A 200 the caller rejected, or a redirect."
+              stability: development
+            - id: challenge
+              value: "challenge"
+              brief: "A Cloudflare challenge or block."
+              stability: development
+            - id: auth_failed
+              value: "auth_failed"
+              brief: "A 401, a non-Cloudflare 403, or a feed 404 or 410."
+              stability: development
+            - id: gone
+              value: "gone"
+              brief: "A download 404 or 410."
+              stability: development
+            - id: rate_limited
+              value: "rate_limited"
+              brief: "A 429."
+              stability: development
+            - id: transient
+              value: "transient"
+              brief: "A 5xx, timeout or connection error."
+              stability: development
+        stability: development
+        brief: "How one feed poll ended."
+      - id: rss2torznab.feed.item.outcome
+        type:
+          members:
+            - id: new
+              value: "new"
+              brief: "A release not seen before."
+              stability: development
+            - id: seen
+              value: "seen"
+              brief: "A release already stored, unchanged."
+              stability: development
+            - id: renamed
+              value: "renamed"
+              brief: "A stored release whose title changed."
+              stability: development
+            - id: merged
+              value: "merged"
+              brief: "An item merged into an existing release."
+              stability: development
+            - id: filled
+              value: "filled"
+              brief: "A stored release whose missing fields were filled."
+              stability: development
+            - id: duplicate
+              value: "duplicate"
+              brief: "An item repeated within one feed reply."
+              stability: development
+        stability: development
+        brief: "What storing one feed item did."
+      - id: rss2torznab.tracker.purpose
+        type:
+          members:
+            - id: poll
+              value: "poll"
+              brief: "A feed poll."
+              stability: development
+            - id: download
+              value: "download"
+              brief: "A torrent file download."
+              stability: development
+        stability: development
+        brief: "Why a request was sent to the tracker."
+      - id: rss2torznab.tracker.reply_class
+        type:
+          members:
+            - id: ok
+              value: "ok"
+              brief: "A good reply."
+              stability: development
+            - id: block_page
+              value: "block_page"
+              brief: "A 200 the caller rejected, or a redirect."
+              stability: development
+            - id: challenge
+              value: "challenge"
+              brief: "A Cloudflare challenge or block."
+              stability: development
+            - id: auth_failed
+              value: "auth_failed"
+              brief: "A 401, a non-Cloudflare 403, or a feed 404 or 410."
+              stability: development
+            - id: gone
+              value: "gone"
+              brief: "A download 404 or 410."
+              stability: development
+            - id: rate_limited
+              value: "rate_limited"
+              brief: "A 429."
+              stability: development
+            - id: error
+              value: "error"
+              brief: "Another 4xx."
+              stability: development
+            - id: transient
+              value: "transient"
+              brief: "A 5xx, timeout or connection error."
+              stability: development
+        stability: development
+        brief: "How a tracker reply was classified."
+      - id: rss2torznab.torznab.function
+        type:
+          members:
+            - id: caps
+              value: "caps"
+              brief: "Capabilities."
+              stability: development
+            - id: search
+              value: "search"
+              brief: "Free-text search."
+              stability: development
+            - id: tvsearch
+              value: "tvsearch"
+              brief: "TV search."
+              stability: development
+            - id: other
+              value: "other"
+              brief: "A missing or unknown function."
+              stability: development
+        stability: development
+        brief: "The Torznab function asked for, the t parameter."
+      - id: rss2torznab.torznab.result
+        type:
+          members:
+            - id: ok
+              value: "ok"
+              brief: "Answered."
+              stability: development
+            - id: auth
+              value: "auth"
+              brief: "Refused for a missing or wrong API key."
+              stability: development
+            - id: error
+              value: "error"
+              brief: "Refused for a bad parameter or function."
+              stability: development
+        stability: development
+        brief: "How a Torznab request ended."
+      - id: rss2torznab.download.result
+        type:
+          members:
+            - id: ok
+              value: "ok"
+              brief: "Fetched from the tracker and validated."
+              stability: development
+            - id: cache
+              value: "cache"
+              brief: "Served from the validated torrent cache."
+              stability: development
+            - id: not_found
+              value: "not_found"
+              brief: "No such release in the store."
+              stability: development
+            - id: gone
+              value: "gone"
+              brief: "The release is marked gone, or the tracker said so."
+              stability: development
+            - id: blocked
+              value: "blocked"
+              brief: "The gate is blocked."
+              stability: development
+            - id: wait_too_long
+              value: "wait_too_long"
+              brief: "The gate would wait longer than download.wait_max."
+              stability: development
+            - id: auth_failed
+              value: "auth_failed"
+              brief: "The tracker refused the credentials."
+              stability: development
+            - id: block_page
+              value: "block_page"
+              brief: "The tracker answered with something that is not a torrent."
+              stability: development
+            - id: pushback
+              value: "pushback"
+              brief: "The tracker rate-limited or challenged the request."
+              stability: development
+            - id: transient
+              value: "transient"
+              brief: "A transient failure."
+              stability: development
+        stability: development
+        brief: "How a torrent download request ended."
+      - id: rss2torznab.normalise.field
+        type:
+          members:
+            - id: resolution
+              value: "resolution"
+              brief: "The resolution."
+              stability: development
+            - id: source
+              value: "source"
+              brief: "The source, such as HDTV."
+              stability: development
+            - id: codec
+              value: "codec"
+              brief: "The video codec."
+              stability: development
+        stability: development
+        brief: "A title field the normaliser filled with a default."

@@ -43,9 +43,5 @@ A value below a floor stops start-up with an error naming the key.
 
 ## Metrics
 
-Exported over OTLP when `otlp.endpoint` is set (Prometheus-style names shown):
-`rss2torznab_polls_total`, `rss2torznab_items_total`, `rss2torznab_gaps_total`,
-`rss2torznab_feed_window`, `rss2torznab_feed_last_success_age`, `rss2torznab_tracker_requests_total`,
-`rss2torznab_gate_blocked`, `rss2torznab_torznab_queries_total`, `rss2torznab_downloads_total`,
-`rss2torznab_releases`, `rss2torznab_catalogue_series`, `rss2torznab_normalise_fallback_total`,
-`rss2torznab_normalise_defaulted_total`.
+Exported over OTLP when `otlp.endpoint` is set. The metrics and their attributes are listed in
+[telemetry.md](telemetry.md), which is generated from the Weaver registry in `telemetry/registry`.

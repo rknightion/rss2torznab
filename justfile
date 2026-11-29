@@ -8,6 +8,9 @@ golangci_lint_version := "v2.15.0"
 # renovate: datasource=go depName=golang.org/x/vuln
 govulncheck_version := "v1.10.0"
 golangci_lint_dir := tools_dir + "/golangci-lint-" + golangci_lint_version
+# renovate: datasource=docker depName=otel/weaver
+weaver_version := "v0.28.0@sha256:5857bb81d8cc7ed608cdcae37c4b459eb020f21dd4acade35f7933cd6762fbcc"
+weaver := "docker run --rm -u $(id -u):$(id -g) -v " + justfile_directory() + ":/src -w /src/telemetry otel/weaver:" + weaver_version
 
 default:
     @just --list
@@ -35,6 +38,27 @@ lint: _install-golangci-lint
 # Run govulncheck
 vuln:
     go run golang.org/x/vuln/cmd/govulncheck@{{ govulncheck_version }} ./...
+
+# Check the telemetry registry and regenerate internal/telemetry/semconv and docs/telemetry.md
+semconv:
+    {{ weaver }} registry check -r registry
+    {{ weaver }} registry generate -r registry -t templates go /src/internal/telemetry/semconv
+    {{ weaver }} registry generate -r registry -t templates markdown /src/docs
+    gofmt -w internal/telemetry/semconv
+
+# Fail if the telemetry registry is invalid or the generated code or docs are stale
+semconv-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    out={{ tools_dir }}/semconv-check
+    rm -rf "$out" && mkdir -p "$out"
+    {{ weaver }} registry check -r registry
+    {{ weaver }} registry generate -r registry -t templates go /src/.tools/semconv-check/go
+    {{ weaver }} registry generate -r registry -t templates markdown /src/.tools/semconv-check/markdown
+    gofmt -w "$out/go"
+    diff -r internal/telemetry/semconv "$out/go"
+    diff docs/telemetry.md "$out/markdown/telemetry.md"
+    echo "semconv: generated files are current"
 
 # Build the binary into bin/
 build:

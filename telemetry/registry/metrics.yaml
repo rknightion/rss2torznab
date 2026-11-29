@@ -1,0 +1,149 @@
+groups:
+  - id: metric.rss2torznab.torznab.queries
+    type: metric
+    metric_name: rss2torznab.torznab.queries
+    stability: development
+    brief: "Torznab queries by function and result."
+    instrument: counter
+    unit: "{query}"
+    attributes:
+      - ref: rss2torznab.torznab.function
+        requirement_level: required
+      - ref: rss2torznab.torznab.result
+        requirement_level: required
+  - id: metric.rss2torznab.downloads
+    type: metric
+    metric_name: rss2torznab.downloads
+    stability: development
+    brief: "Torrent download requests by result."
+    instrument: counter
+    unit: "{download}"
+    attributes:
+      - ref: rss2torznab.download.result
+        requirement_level: required
+  - id: metric.rss2torznab.normalise.fallback
+    type: metric
+    metric_name: rss2torznab.normalise.fallback
+    stability: development
+    brief: "Titles served raw because the normaliser could not place them."
+    instrument: counter
+    unit: "{title}"
+  - id: metric.rss2torznab.normalise.defaulted
+    type: metric
+    metric_name: rss2torznab.normalise.defaulted
+    stability: development
+    brief: "Rendered titles with a field filled by default, counted per field."
+    instrument: counter
+    unit: "{title}"
+    attributes:
+      - ref: rss2torznab.normalise.field
+        requirement_level: required
+  - id: metric.rss2torznab.releases
+    type: metric
+    metric_name: rss2torznab.releases
+    stability: development
+    brief: "Releases in the store."
+    instrument: gauge
+    unit: "{release}"
+  - id: metric.rss2torznab.gate.blocked
+    type: metric
+    metric_name: rss2torznab.gate.blocked
+    stability: development
+    brief: "Seconds until the tracker gate unblocks; 0 when it is open."
+    instrument: gauge
+    unit: "s"
+  - id: metric.rss2torznab.catalogue.series
+    type: metric
+    metric_name: rss2torznab.catalogue.series
+    stability: development
+    brief: "Series in the Sonarr catalogue."
+    instrument: gauge
+    unit: "{series}"
+  - id: metric.rss2torznab.polls
+    type: metric
+    metric_name: rss2torznab.polls
+    stability: development
+    brief: "Feed poll attempts by result."
+    instrument: counter
+    unit: "{poll}"
+    attributes:
+      - ref: rss2torznab.feed.name
+        requirement_level: required
+      - ref: rss2torznab.poll.result
+        requirement_level: required
+  - id: metric.rss2torznab.items
+    type: metric
+    metric_name: rss2torznab.items
+    stability: development
+    brief: "Feed items by what storing them did."
+    instrument: counter
+    unit: "{item}"
+    attributes:
+      - ref: rss2torznab.feed.name
+        requirement_level: required
+      - ref: rss2torznab.feed.item.outcome
+        requirement_level: required
+  - id: metric.rss2torznab.gaps
+    type: metric
+    metric_name: rss2torznab.gaps
+    stability: development
+    brief: "Polls whose reply did not overlap the previous one, so uploads may have been missed."
+    instrument: counter
+    unit: "{gap}"
+    attributes:
+      - ref: rss2torznab.feed.name
+        requirement_level: required
+  - id: metric.rss2torznab.feed.window
+    type: metric
+    metric_name: rss2torznab.feed.window
+    stability: development
+    brief: "Hours of uploads one feed reply spans."
+    instrument: gauge
+    unit: "h"
+    attributes:
+      - ref: rss2torznab.feed.name
+        requirement_level: required
+  - id: metric.rss2torznab.feed.last_success_age
+    type: metric
+    metric_name: rss2torznab.feed.last_success_age
+    stability: development
+    brief: "Seconds since the last good poll of a feed."
+    instrument: gauge
+    unit: "s"
+    attributes:
+      - ref: rss2torznab.feed.name
+        requirement_level: required
+  - id: metric.rss2torznab.tracker.requests
+    type: metric
+    metric_name: rss2torznab.tracker.requests
+    stability: development
+    brief: "Requests sent to the tracker, by purpose and reply class."
+    instrument: counter
+    unit: "{request}"
+    attributes:
+      - ref: rss2torznab.tracker.purpose
+        requirement_level: required
+      - ref: rss2torznab.tracker.reply_class
+        requirement_level: required
+  - id: metric.rss2torznab.tracker.request.duration
+    type: metric
+    metric_name: rss2torznab.tracker.request.duration
+    stability: development
+    brief: "Time from sending a tracker request to reading its reply, excluding the gate wait."
+    instrument: histogram
+    unit: "s"
+    attributes:
+      - ref: rss2torznab.tracker.purpose
+        requirement_level: required
+      - ref: rss2torznab.tracker.reply_class
+        requirement_level: required
+  - id: metric.rss2torznab.gate.wait.duration
+    type: metric
+    metric_name: rss2torznab.gate.wait.duration
+    stability: development
+    brief: "Time a tracker request waited at the gate before it was sent."
+    instrument: histogram
+    unit: "s"
+    attributes:
+      - ref: rss2torznab.tracker.purpose
+        requirement_level: required
