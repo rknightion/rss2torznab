@@ -177,7 +177,6 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	srch := search.New(st, normalise.Fold, renderer{prof, m}, catIface, search.Options{
 		TypeCategories:     typeCats,
 		CountryTags:        cfg.Site.CountryTags,
-		ExcludeTypes:       []string{"Radio"},
 		ExcludeCategoryIDs: cfg.Site.ExcludeCategories,
 	})
 	names := make([]string, 0, n)
@@ -228,14 +227,8 @@ func runBackups(ctx context.Context, st *store.Store, cfg *config.Config, log *s
 		return err
 	}
 	for {
-		name := filepath.Join(dir, "rss2torznab-"+time.Now().UTC().Format("20060102")+".db")
-		if _, err := os.Stat(name); errors.Is(err, os.ErrNotExist) {
-			if err := st.Backup(ctx, name); err != nil {
-				log.Error("backup failed", "err", err)
-			} else {
-				log.Info("backup written", "file", filepath.Base(name))
-			}
-			pruneBackups(dir, cfg.Backup.Keep, log)
+		if err := backupOnce(ctx, st, dir, cfg.Backup.Keep, time.Now(), log); err != nil {
+			log.Error("backup failed", "err", err)
 		}
 		select {
 		case <-ctx.Done():
@@ -329,4 +322,31 @@ func (m *metrics) Query(t, result string) {
 
 func (m *metrics) Download(result string) {
 	m.downloads.Add(context.Background(), 1, metric.WithAttributes(attribute.String("result", result)))
+}
+
+type backuper interface {
+	Backup(ctx context.Context, dest string) error
+}
+
+// backupOnce writes today's snapshot if it does not exist yet, then prunes.
+func backupOnce(ctx context.Context, st backuper, dir string, keep int, now time.Time, log *slog.Logger) error {
+	name := filepath.Join(dir, "rss2torznab-"+now.UTC().Format("20060102")+".db")
+	if _, err := os.Stat(name); !errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	// Write under a temporary name and publish only a complete snapshot: a failed VACUUM INTO can
+	// leave a partial file, which must neither count toward retention nor block a retry.
+	tmp := name + ".tmp"
+	_ = os.Remove(tmp)
+	if err := st.Backup(ctx, tmp); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, name); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	log.Info("backup written", "file", filepath.Base(name))
+	pruneBackups(dir, keep, log)
+	return nil
 }

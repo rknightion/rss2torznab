@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"time"
 )
@@ -81,5 +82,26 @@ func TestHealthcheckExitCodes(t *testing.T) {
 				t.Fatalf("exit %d, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestHealthcheckReadsListenFromConfig(t *testing.T) {
+	port := serverOn(t, 200)
+	cfg := t.TempDir() + "/config.yaml"
+	if err := os.WriteFile(cfg, []byte("listen: \"127.0.0.1:"+port+"\"\nsite:\n  adapter: unit3d\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := healthcheck([]string{"--config", cfg}, noEnv, &http.Client{Timeout: time.Second}, io.Discard); code != 0 {
+		t.Fatalf("exit %d, want 0: the probe should use the configured listen address", code)
+	}
+	// The environment still wins over the file, as it does for serve.
+	env := func(k string) string {
+		if k == "RSS2TORZNAB_LISTEN" {
+			return "127.0.0.1:1"
+		}
+		return ""
+	}
+	if code := healthcheck([]string{"--config", cfg}, env, &http.Client{Timeout: time.Second}, io.Discard); code != 1 {
+		t.Fatalf("exit %d, want 1 with the environment pointing elsewhere", code)
 	}
 }

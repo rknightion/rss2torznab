@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"go.yaml.in/yaml/v4"
 )
 
 const healthcheckTimeout = 5 * time.Second
@@ -24,13 +26,24 @@ func runHealthcheck(args []string) int {
 func healthcheck(args []string, getenv func(string) string, c *http.Client, stderr io.Writer) int {
 	fs := flag.NewFlagSet("healthcheck", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	listen := fs.String("listen", "", "address the server listens on (default $RSS2TORZNAB_LISTEN, else :8080)")
+	listen := fs.String("listen", "", "address the server listens on (default $RSS2TORZNAB_LISTEN, then listen in the config file, then :8080)")
+	cfgFlag := fs.String("config", "", "config file (default $RSS2TORZNAB_CONFIG, then /config/config.yaml)")
 	if err := fs.Parse(args); err != nil {
 		return 1
 	}
 	addr := *listen
 	if addr == "" {
 		addr = getenv("RSS2TORZNAB_LISTEN")
+	}
+	if addr == "" {
+		path := *cfgFlag
+		if path == "" {
+			path = getenv("RSS2TORZNAB_CONFIG")
+		}
+		if path == "" {
+			path = "/config/config.yaml"
+		}
+		addr = listenFromFile(path)
 	}
 	if addr == "" {
 		addr = ":8080"
@@ -87,4 +100,20 @@ func healthURL(listen string) (string, error) {
 		return "", fmt.Errorf("invalid listen address %q", listen)
 	}
 	return "http://" + host + ":" + port + "/health", nil
+}
+
+// listenFromFile reads only the listen key, so the probe agrees with serve without needing the
+// secrets a full config load would check. A missing or unreadable file gives "".
+func listenFromFile(path string) string {
+	b, err := os.ReadFile(path) // #nosec G304 -- the operator's own config path
+	if err != nil {
+		return ""
+	}
+	var c struct {
+		Listen string `yaml:"listen"`
+	}
+	if yaml.Unmarshal(b, &c) != nil {
+		return ""
+	}
+	return c.Listen
 }
