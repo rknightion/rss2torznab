@@ -1,0 +1,154 @@
+package search_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/rknightion/rss2torznab/internal/catalogue"
+	"github.com/rknightion/rss2torznab/internal/model"
+	"github.com/rknightion/rss2torznab/internal/search"
+	"github.com/rknightion/rss2torznab/internal/search/searchtest"
+	"github.com/rknightion/rss2torznab/internal/store"
+)
+
+const ch5 = int64(123931)
+
+func uep(t *testing.T, season, episode int, air, title string) store.UmbrellaEpisode {
+	t.Helper()
+	d, err := model.ParseDate(air)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store.UmbrellaEpisode{TVDBID: ch5, Season: season, Episode: episode, AirDate: d, Title: title}
+}
+
+func umbrellaCatalogue(t *testing.T) searchtest.Live {
+	t.Helper()
+	series := []store.Series{
+		{TVDBID: ch5, Title: "Channel 5 (UK) Documentaries", SeriesType: "standard", TitlesFold: []string{" channel 5 uk documentaries ", " ch5 "}},
+		{TVDBID: 77, Title: "Alpha Show", SeriesType: "standard", TitlesFold: []string{" alpha show "}},
+	}
+	m := catalogue.NewUmbrellaMatcher(series, []int64{ch5}, []store.UmbrellaEpisode{
+		uep(t, 2026, 62, "2026-11-28", "Raising the Royals: The Nannies Who Changed the Monarchy"),
+		uep(t, 2026, 63, "2026-11-29", "Secrets of the Lighthouse Keepers"),
+		uep(t, 2025, 90, "2025-12-30", "Winter on the Moors"),
+	})
+	return searchtest.Live{M: func() *catalogue.Matcher { return m }}
+}
+
+var umbrellaData = []searchtest.Spec{
+	{ID: 1, Name: "nannies who shaped the monarchy", Air: "2026-11-28", Forms: daily | one},
+	{ID: 2, Name: "lighthouse keepers secrets", Air: "2026-11-29", Forms: daily | one},
+	{ID: 3, Name: "alpha show", Season: I(1), Ep: I(2), Forms: std, TVDB: 77},
+	{ID: 4, Name: "winter on the moors", Air: "2025-12-30", Forms: daily | one},
+	{ID: 5, Name: "unrelated programme", Air: "2026-11-28", Forms: daily | one},
+}
+
+func TestUmbrellaSearch(t *testing.T) {
+	cat := umbrellaCatalogue(t)
+	rows := []struct {
+		name   string
+		p      search.Params
+		want   []string
+		titles []string
+	}{
+		{"tvdbid, season and episode", search.Params{T: "tvsearch", TVDBID: i64(ch5), Season: I(2026), Ep: ep(t, "62")},
+			[]string{"1:umbrella"}, []string{"Channel.5.UK.Documentaries.S2026E62.1080p.HDTV.h264-GRP"}},
+		{"scene alias as q", search.Params{T: "tvsearch", Q: "CH5", Season: I(2026), Ep: ep(t, "62")},
+			[]string{"1:umbrella"}, []string{"Channel.5.UK.Documentaries.S2026E62.1080p.HDTV.h264-GRP"}},
+		{"series name as q", search.Params{T: "tvsearch", Q: "Channel 5 UK Documentaries", Season: I(2026), Ep: ep(t, "62")},
+			[]string{"1:umbrella"}, []string{"Channel.5.UK.Documentaries.S2026E62.1080p.HDTV.h264-GRP"}},
+		{"another episode", search.Params{T: "tvsearch", TVDBID: i64(ch5), Season: I(2026), Ep: ep(t, "63")},
+			[]string{"2:umbrella"}, []string{"Channel.5.UK.Documentaries.S2026E63.1080p.HDTV.h264-GRP"}},
+		{"season only: every matched episode of that season, each with its own number", search.Params{T: "tvsearch", TVDBID: i64(ch5), Season: I(2026)},
+			[]string{"2:umbrella", "1:umbrella"}, []string{"Channel.5.UK.Documentaries.S2026E63.1080p.HDTV.h264-GRP", "Channel.5.UK.Documentaries.S2026E62.1080p.HDTV.h264-GRP"}},
+		{"an episode with no matching release", search.Params{T: "tvsearch", TVDBID: i64(ch5), Season: I(2026), Ep: ep(t, "99")}, nil, nil},
+		{"no season: unchanged", search.Params{T: "tvsearch", TVDBID: i64(ch5)}, nil, nil},
+		{"text search is not a tvsearch: unchanged", search.Params{T: "search", Q: "CH5", Season: I(2026), Ep: ep(t, "62")}, nil, nil},
+		{"other series: unchanged", search.Params{T: "tvsearch", TVDBID: i64(77), Season: I(1), Ep: ep(t, "2")},
+			[]string{"3:standard"}, []string{"Alpha.Show.S01E02.1080p.HDTV.h264-GRP"}},
+	}
+	for _, r := range rows {
+		t.Run(r.name, func(t *testing.T) {
+			s := newSearcher(t, cat, search.Options{}, umbrellaData...)
+			res := do(t, s, r.p)
+			if got := brief(res); !slices.Equal(got, r.want) {
+				t.Fatalf("items %v, want %v", got, r.want)
+			}
+			if got := titles(res); !slices.Equal(got, r.titles) {
+				t.Fatalf("titles %v, want %v", got, r.titles)
+			}
+			if res.Total != len(r.want) {
+				t.Fatalf("total %d, want %d", res.Total, len(r.want))
+			}
+			for _, it := range res.Items {
+				if it.Umbrella == nil {
+					continue
+				}
+				if it.Release.TVDBID == nil || *it.Release.TVDBID != ch5 {
+					t.Fatalf("umbrella item tvdb id %v", it.Release.TVDBID)
+				}
+				if it.Form != std {
+					t.Fatalf("umbrella item form %v", it.Form)
+				}
+			}
+		})
+	}
+}
+
+func TestUmbrellaNeedsTheUmbrellaCatalogue(t *testing.T) {
+	plain := searchtest.Catalogue{Series: []store.Series{
+		{TVDBID: ch5, Title: "Channel 5 (UK) Documentaries", SeriesType: "standard", TitlesFold: []string{" channel 5 uk documentaries ", " ch5 "}},
+	}}
+	s := newSearcher(t, plain, search.Options{}, umbrellaData...)
+	if res := do(t, s, search.Params{T: "tvsearch", TVDBID: i64(ch5), Season: I(2026), Ep: ep(t, "62")}); len(res.Items) != 0 {
+		t.Fatalf("items %v", brief(res))
+	}
+}
+
+func TestUmbrellaRSS(t *testing.T) {
+	want := []string{"5:daily", "5:oneoff", "4:daily", "4:oneoff", "4:umbrella", "3:standard",
+		"2:daily", "2:oneoff", "2:umbrella", "1:daily", "1:oneoff", "1:umbrella"}
+	for _, typ := range []string{"search", "tvsearch"} {
+		t.Run(typ, func(t *testing.T) {
+			s := newSearcher(t, umbrellaCatalogue(t), search.Options{}, umbrellaData...)
+			res := do(t, s, search.Params{T: typ})
+			if got := brief(res); !slices.Equal(got, want) {
+				t.Fatalf("items %v, want %v", got, want)
+			}
+			if res.Total != len(want) {
+				t.Fatalf("total %d, want %d", res.Total, len(want))
+			}
+			byID := map[int64]string{}
+			guids := map[string]bool{}
+			for _, it := range res.Items {
+				if guids[it.GUID()] {
+					t.Fatalf("duplicate guid %s", it.GUID())
+				}
+				guids[it.GUID()] = true
+				if it.Umbrella != nil {
+					byID[it.Release.TorrentID] = it.Title
+				}
+			}
+			if byID[4] != "Channel.5.UK.Documentaries.S2025E90.1080p.HDTV.h264-GRP" || byID[1] != "Channel.5.UK.Documentaries.S2026E62.1080p.HDTV.h264-GRP" {
+				t.Fatalf("umbrella titles %v", byID)
+			}
+			if !guids["rss2torznab-1-umbrella-123931-S2026E62"] {
+				t.Fatalf("guids %v", guids)
+			}
+			// Paging by emitted items: the pages join up to the whole list, and every page reports
+			// the same total, including the page whose total is estimated from counts.
+			var paged []string
+			for off := 0; off < len(want); off += 5 {
+				page := do(t, s, search.Params{T: typ, Offset: off, Limit: 5})
+				if page.Total != len(want) {
+					t.Fatalf("offset %d: total %d, want %d", off, page.Total, len(want))
+				}
+				paged = append(paged, brief(page)...)
+			}
+			if !slices.Equal(paged, want) {
+				t.Fatalf("paged %v, want %v", paged, want)
+			}
+		})
+	}
+}

@@ -107,6 +107,9 @@ type Sonarr struct {
 	URL     string   `yaml:"url"`
 	APIKey  string   `yaml:"api_key" secret:"true"`
 	Refresh Duration `yaml:"refresh"`
+	// UmbrellaSeries are TVDB ids of series whose episodes are separate programmes (a channel's
+	// documentaries strand), matched to releases by air date and episode title.
+	UmbrellaSeries []int64 `yaml:"umbrella_series"`
 }
 
 // OTLP holds the optional metrics exporter.
@@ -394,6 +397,14 @@ func (c *Config) validate() error {
 		}
 		if c.Sonarr.Refresh.D() < MinSonarrRefresh {
 			bad("sonarr.refresh", "must be at least %s", MinSonarrRefresh)
+		}
+	}
+	if len(c.Sonarr.UmbrellaSeries) > 0 && c.Sonarr.URL == "" {
+		bad("sonarr.umbrella_series", "requires sonarr.url")
+	}
+	for i, id := range c.Sonarr.UmbrellaSeries {
+		if id <= 0 {
+			bad(fmt.Sprintf("sonarr.umbrella_series[%d]", i), "must be a positive TVDB id")
 		}
 	}
 	if c.OTLP.Endpoint != "" {

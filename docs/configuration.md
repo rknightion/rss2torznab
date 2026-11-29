@@ -36,6 +36,7 @@ A value below a floor stops start-up with an error naming the key.
 | `sonarr.url` | off | enables the catalogue | |
 | `sonarr.api_key` | | required with `sonarr.url` | yes |
 | `sonarr.refresh` | `6h` | at least `1h` | |
+| `sonarr.umbrella_series` | none | positive TVDB ids of umbrella series (episodes are separate programmes, season = year); needs `sonarr.url`. Their episodes are read at each refresh, releases are matched to an episode by air date (one day before to two days after) and at least two thirds of their name words in the episode title, and matches are served as `<Series.Name>.SxxEyy` with the series' tvdbid, in RSS and to tvsearch by tvdbid, title or alias | |
 | `otlp.endpoint` | off | OTLP/HTTP base URL; `/v1/metrics` is appended | |
 | `otlp.instance_id`, `otlp.token` | | basic auth; set both or neither | token |
 | `backup.keep` | `7` | daily `VACUUM INTO` snapshots kept | |

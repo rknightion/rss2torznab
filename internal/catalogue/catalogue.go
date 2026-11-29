@@ -45,6 +45,13 @@ type Matcher struct {
 	byID     map[int64]*seriesIndex
 	exact    map[string][]int64 // padded folded title to series ids
 	stripped map[string][]int64 // padded year-stripped title to series ids
+
+	// Umbrella series (see umbrella.go); empty unless built by NewUmbrellaMatcher.
+	umbrella       map[int64]bool
+	umbByDay       map[int64][]umbrellaEp // episodes by air day number
+	umbList        map[int64][]store.UmbrellaEpisode
+	umbFrom, umbTo model.Date
+	umbSpan        bool
 }
 
 // NewMatcher indexes series. A title "Name (YYYY)" is stored with and without the year; the
@@ -166,6 +173,8 @@ type Catalogue struct {
 	now     func() time.Time
 	matcher atomic.Pointer[Matcher]
 	at      atomic.Int64 // unix seconds of the last good refresh, 0 when none
+	// umbrella holds the TVDB ids of the umbrella series, set by WithUmbrella.
+	umbrella []int64
 }
 
 // New builds a Catalogue that reads {baseURL}/api/v3/series with the Sonarr API key.
@@ -192,7 +201,11 @@ func (c *Catalogue) Load(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("load catalogue: %w", err)
 	}
-	c.matcher.Store(NewMatcher(series))
+	eps, err := c.st.UmbrellaEpisodes(ctx)
+	if err != nil {
+		return fmt.Errorf("load catalogue: %w", err)
+	}
+	c.matcher.Store(NewUmbrellaMatcher(series, c.umbrella, eps))
 	if !at.IsZero() {
 		c.at.Store(at.Unix())
 	}
@@ -200,6 +213,7 @@ func (c *Catalogue) Load(ctx context.Context) error {
 }
 
 type sonarrSeries struct {
+	ID              int64  `json:"id"`
 	TVDBID          int64  `json:"tvdbId"`
 	Title           string `json:"title"`
 	CleanTitle      string `json:"cleanTitle"`
@@ -210,27 +224,35 @@ type sonarrSeries struct {
 }
 
 func (c *Catalogue) fetch(ctx context.Context) ([]sonarrSeries, error) {
+	var out []sonarrSeries
+	if err := c.getJSON(ctx, "series", "/api/v3/series", &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// getJSON reads one Sonarr API path into out, with the API key and the request timeout.
+func (c *Catalogue) getJSON(ctx context.Context, what, path string, out any) error {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url+"/api/v3/series", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url+path, nil)
 	if err != nil {
-		return nil, errors.New("sonarr: bad url")
+		return errors.New("sonarr: bad url")
 	}
 	req.Header.Set("X-Api-Key", c.apiKey)
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("sonarr series request: %w", err)
+		return fmt.Errorf("sonarr %s request: %w", what, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("sonarr series request: status %d", resp.StatusCode)
+		return fmt.Errorf("sonarr %s request: status %d", what, resp.StatusCode)
 	}
-	var out []sonarrSeries
-	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&out); err != nil {
-		return nil, fmt.Errorf("sonarr series response: %w", err)
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(out); err != nil {
+		return fmt.Errorf("sonarr %s response: %w", what, err)
 	}
-	return out, nil
+	return nil
 }
 
 // foldTitles appends the padded folded forms of one title to into: the title itself and, for
@@ -276,16 +298,20 @@ func toStoreSeries(in []sonarrSeries) []store.Series {
 	return out
 }
 
-// Refresh reads the series list, replaces the stored catalogue and recomputes the TVDB id of every
-// stored release. A failure before the store is written leaves the old catalogue, the old ids and
-// the old matcher in place.
+// Refresh reads the series list and the umbrella series' episodes, replaces the stored catalogue
+// and recomputes the TVDB id of every stored release. A failure before the store is written leaves
+// the old catalogue, the old episodes, the old ids and the old matcher in place.
 func (c *Catalogue) Refresh(ctx context.Context) error {
 	raw, err := c.fetch(ctx)
 	if err != nil {
 		return err
 	}
 	series := toStoreSeries(raw)
-	m := NewMatcher(series)
+	eps, err := c.fetchUmbrella(ctx, raw)
+	if err != nil {
+		return fmt.Errorf("refresh catalogue: umbrella episodes: %w", err)
+	}
+	m := NewUmbrellaMatcher(series, c.umbrella, eps)
 
 	hits, err := c.st.Latest(ctx, store.Filter{IncludeGone: true}, math.MaxInt32)
 	if err != nil {
@@ -301,12 +327,12 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 		}
 	}
 	at := c.now().UTC().Truncate(time.Second)
-	if err := c.st.ReplaceCatalogueAndTVDB(ctx, series, at, matches); err != nil {
+	if err := c.st.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, eps, at, matches); err != nil {
 		return fmt.Errorf("refresh catalogue: store: %w", err)
 	}
 	c.matcher.Store(m)
 	c.at.Store(at.Unix())
-	slog.Info("catalogue refreshed", "series", len(series), "matched_releases", len(matches))
+	slog.Info("catalogue refreshed", "series", len(series), "matched_releases", len(matches), "umbrella_episodes", len(eps))
 	return nil
 }
 
