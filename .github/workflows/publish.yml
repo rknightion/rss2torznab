@@ -1,0 +1,59 @@
+name: publish
+
+# Publishes the multi-arch image (linux/amd64, linux/arm64) to ghcr.io/<owner>/rss2torznab through the
+# fleet's reusable container workflow: SBOM, cosign signature, provenance and a Trivy gate.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  metadata:
+    name: resolve build metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      commit: ${{ steps.build.outputs.commit }}
+      build_date: ${{ steps.build.outputs.build_date }}
+      version: ${{ steps.build.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: build
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "build_date=$(git show -s --format=%cI HEAD)" >> "$GITHUB_OUTPUT"
+          if [ "$REF_TYPE" = tag ]; then echo "version=$REF_NAME" >> "$GITHUB_OUTPUT"; else echo "version=main-$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"; fi
+
+  image:
+    name: publish image
+    needs: metadata
+    permissions:
+      contents: write # release metadata through the reusable workflow
+      packages: write # pushes the image
+      id-token: write # keyless signing
+      attestations: write # provenance
+      security-events: write # Trivy SARIF
+    uses: rknightion/.github/.github/workflows/container-publish.yml@c2c3d98e29e9f340620d8ef396a8e6dcb45bda68 # v1.37.0
+    with:
+      trivy-ignore-unfixed: true
+      release-tag: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      dockerfile: Dockerfile
+      build-args: |
+        VERSION=${{ needs.metadata.outputs.version }}
+        COMMIT=${{ needs.metadata.outputs.commit }}
+        BUILD_DATE=${{ needs.metadata.outputs.build_date }}

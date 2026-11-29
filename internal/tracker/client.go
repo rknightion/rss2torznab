@@ -12,6 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+
 	"github.com/rknightion/rss2torznab/internal/ratelimit"
 )
 
@@ -36,6 +40,7 @@ type Options struct {
 
 // Client is the only HTTP client for the site. Every request goes through the gate.
 type Client struct {
+	reqs metric.Int64Counter
 	gate *ratelimit.Gate
 	hc   *http.Client
 	clk  ratelimit.Clock
@@ -47,6 +52,8 @@ type Client struct {
 // NewClient builds a Client. It sends no cookies and never follows a redirect.
 func NewClient(g *ratelimit.Gate, o Options) *Client {
 	c := &Client{gate: g, hc: o.HTTPClient, clk: o.Clock, ua: o.UserAgent, poll: o.PollTimeout, dl: o.FetchTimeout}
+	c.reqs, _ = otel.Meter("github.com/rknightion/rss2torznab/internal/tracker").Int64Counter("rss2torznab.tracker.requests",
+		metric.WithDescription("Requests sent to the tracker, by purpose and reply class"))
 	if c.hc == nil {
 		c.hc = &http.Client{}
 	}
@@ -107,6 +114,7 @@ func (c *Client) Do(ctx context.Context, p Purpose, url string, maxWait time.Dur
 		resp.Class = c.classify(p, resp, truncated, accept)
 		c.applyGateEffect(ctx, resp)
 	}
+	c.reqs.Add(ctx, 1, metric.WithAttributes(attribute.String("purpose", p.String()), attribute.String("result", resp.Class.String())))
 	slog.Default().LogAttrs(ctx, slog.LevelInfo, "tracker request",
 		slog.String("purpose", p.String()),
 		slog.Time("start", start),

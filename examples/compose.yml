@@ -1,0 +1,18 @@
+# Example compose service. Values are placeholders.
+name: rss2torznab
+services:
+  rss2torznab:
+    image: ghcr.io/rknightion/rss2torznab:main
+    restart: unless-stopped
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    env_file: ./.env          # RSS2TORZNAB_API_KEY, RSS2TORZNAB_SITE__RSS_KEY, ...; keep it mode 600
+    volumes:
+      - ./data:/data
+      - ./config:/config:ro   # config.yaml
+    networks: [arr]
+networks:
+  arr:
+    external: true
