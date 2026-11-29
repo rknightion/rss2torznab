@@ -237,3 +237,50 @@ func TestBlockDuringQueueRefusesWaiters(t *testing.T) {
 		t.Fatalf("queued request after a block = %v, want BlockedError", err)
 	}
 }
+
+func TestOverdueWaitersStillRespectMinGap(t *testing.T) {
+	clk := testutil.NewFakeClock(t0)
+	st := &testutil.MemGateStore{}
+	st.Set(ratelimit.GateState{LastRequestAt: t0})
+	g := newGate(t, clk, st, "fp", 0)
+
+	var mu sync.Mutex
+	var order []int
+	starts := map[int]time.Time{}
+	var wg sync.WaitGroup
+	for i := range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if err := g.Acquire(context.Background(), 0); err != nil {
+				t.Error(err)
+				return
+			}
+			mu.Lock()
+			order = append(order, i)
+			starts[i] = clk.Now()
+			mu.Unlock()
+		}()
+		clk.WaitForWaiters(t, i+1)
+	}
+	// The process was suspended: both slots (t0+10s and t0+20s) are overdue when it resumes.
+	clk.Advance(25 * time.Second)
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	got := len(order)
+	mu.Unlock()
+	if got != 1 {
+		t.Fatalf("%d requests released at once after the resume, want 1", got)
+	}
+	clk.Advance(gap)
+	wg.Wait()
+	if len(order) != 2 || order[0] != 0 || order[1] != 1 {
+		t.Fatalf("order = %v, want FIFO [0 1]", order)
+	}
+	if d := starts[1].Sub(starts[0]); d < gap {
+		t.Errorf("second request started %s after the first, want at least %s", d, gap)
+	}
+	if got := st.State().LastRequestAt; !got.Equal(starts[1]) {
+		t.Errorf("persisted LastRequestAt = %s, want %s", got, starts[1])
+	}
+}

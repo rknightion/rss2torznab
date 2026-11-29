@@ -69,6 +69,9 @@ type Gate struct {
 	mu   sync.Mutex
 	st   GateState
 	tail time.Time // start time of the last reserved request
+	// last is closed when the most recent reservation has finished acquiring or given up, so a
+	// later waiter that wakes late still goes after it.
+	last chan struct{}
 }
 
 // Option configures a Gate.
@@ -97,6 +100,8 @@ func New(ctx context.Context, minGap time.Duration, clk Clock, store StateStore,
 	}
 	g.st = st
 	g.tail = st.LastRequestAt
+	g.last = make(chan struct{})
+	close(g.last)
 	return g, nil
 }
 
@@ -145,40 +150,70 @@ func (g *Gate) Acquire(ctx context.Context, maxWait time.Duration) error {
 		g.mu.Unlock()
 		return &WaitTooLongError{ExpectedStart: start}
 	}
-	prev := g.tail
-	g.tail = start
+	prev, prevDone := g.tail, g.last
+	done := make(chan struct{})
+	g.tail, g.last = start, done
 	g.mu.Unlock()
+	defer close(done)
 
 	if d := start.Sub(now); d > 0 {
 		select {
 		case <-g.clk.After(d):
 		case <-ctx.Done():
-			g.mu.Lock()
-			if g.tail.Equal(start) {
-				g.tail = prev // nobody queued behind us: give the slot back
-			}
-			g.mu.Unlock()
+			g.giveBack(start, prev)
 			return ctx.Err()
 		}
 	}
+	// Waiters resumed late (a suspended host) can all be overdue at once: go in order, behind the
+	// one ahead of us.
+	select {
+	case <-prevDone:
+	case <-ctx.Done():
+		g.giveBack(start, prev)
+		return ctx.Err()
+	}
 
+	for {
+		g.mu.Lock()
+		now = g.clk.Now()
+		if err := g.refusal(now); err != nil {
+			g.mu.Unlock()
+			return err // a block arrived while we queued
+		}
+		// Space from the request that was actually let through, not from the planned slot.
+		if next := g.st.LastRequestAt.Add(g.minGap); !g.st.LastRequestAt.IsZero() && now.Before(next) {
+			g.mu.Unlock()
+			select {
+			case <-g.clk.After(next.Sub(now)):
+				continue
+			case <-ctx.Done():
+				g.mu.Lock()
+				g.giveBackLocked(start, prev)
+				g.mu.Unlock()
+				return ctx.Err()
+			}
+		}
+		defer g.mu.Unlock()
+		g.st.LastRequestAt = now
+		// Persist before releasing, so a crash cannot forget a request that may have been sent.
+		if err := g.store.SaveGate(context.WithoutCancel(ctx), g.st); err != nil {
+			return fmt.Errorf("persist request time: %w", err)
+		}
+		return nil
+	}
+}
+
+func (g *Gate) giveBack(start, prev time.Time) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	now = g.clk.Now()
-	if err := g.refusal(now); err != nil {
-		return err // a block arrived while we queued
+	g.giveBackLocked(start, prev)
+}
+
+// giveBackLocked frees a reserved slot when nobody queued behind it. The caller holds g.mu.
+func (g *Gate) giveBackLocked(start, prev time.Time) {
+	if g.tail.Equal(start) {
+		g.tail = prev
 	}
-	if now.Before(start) {
-		now = start
-	}
-	if now.After(g.st.LastRequestAt) {
-		g.st.LastRequestAt = now
-	}
-	// Persist before releasing, so a crash cannot forget a request that may have been sent.
-	if err := g.store.SaveGate(context.WithoutCancel(ctx), g.st); err != nil {
-		return fmt.Errorf("persist request time: %w", err)
-	}
-	return nil
 }
 
 func (g *Gate) save(ctx context.Context) {

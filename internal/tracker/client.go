@@ -93,7 +93,13 @@ func (c *Client) Do(ctx context.Context, p Purpose, url string, maxWait time.Dur
 		if ctx.Err() != nil { // the caller gave up; that says nothing about the site
 			return Response{}, ctx.Err()
 		}
-		resp.Class = ClassTransient
+		if resp.Status < 300 {
+			resp.Class = ClassTransient // a 2xx whose body failed says nothing about the site
+		} else {
+			// The status line and headers arrived, so the status still counts.
+			resp.Class = c.classify(p, resp, false, accept)
+			c.applyGateEffect(ctx, resp)
+		}
 	} else {
 		resp.Class = c.classify(p, resp, truncated, accept)
 		c.applyGateEffect(ctx, resp)
@@ -140,6 +146,7 @@ func (c *Client) fetch(ctx context.Context, url string, bodyCap int64) (resp Res
 	resp = Response{Status: res.StatusCode, Header: res.Header}
 	body, err := io.ReadAll(io.LimitReader(res.Body, bodyCap+1))
 	if err != nil {
+		resp.Body = body
 		return resp, false, false
 	}
 	if int64(len(body)) > bodyCap {

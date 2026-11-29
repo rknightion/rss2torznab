@@ -341,3 +341,55 @@ func TestOnlyAllowedPackagesImportNetHTTP(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusWithUnreadableBodyStillCounts(t *testing.T) {
+	cases := []struct {
+		name    string
+		purpose tracker.Purpose
+		status  int
+		header  map[string]string
+		want    tracker.Class
+		blocked time.Duration
+		latched bool
+	}{
+		{name: "429 with Retry-After", purpose: tracker.PurposePoll, status: 429, header: map[string]string{"Retry-After": "3600"}, want: tracker.ClassRateLimited, blocked: time.Hour},
+		{name: "403", purpose: tracker.PurposePoll, status: 403, want: tracker.ClassAuthFailed, latched: true},
+		{name: "cloudflare challenge", purpose: tracker.PurposePoll, status: 403, header: map[string]string{"Server": "cloudflare", "Cf-Mitigated": "challenge"}, want: tracker.ClassChallenge, blocked: 30 * time.Minute},
+		{name: "feed 404", purpose: tracker.PurposePoll, status: 404, want: tracker.ClassAuthFailed, latched: true},
+		{name: "download 410", purpose: tracker.PurposeDownload, status: 410, want: tracker.ClassGone},
+		{name: "302", purpose: tracker.PurposePoll, status: 302, header: map[string]string{"Location": "/login"}, want: tracker.ClassBlockPage, blocked: 30 * time.Minute},
+		{name: "200 stays transient", purpose: tracker.PurposePoll, status: 200, want: tracker.ClassTransient},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				for k, v := range c.header {
+					w.Header().Set(k, v)
+				}
+				w.Header().Set("Content-Length", "100") // promise more than is sent, then hang up
+				w.WriteHeader(c.status)
+				_, _ = w.Write([]byte("partial"))
+			}))
+			defer srv.Close()
+			r := newRig(t, 0, time.Time{})
+			resp, err := r.cl.Do(context.Background(), c.purpose, srv.URL+"/x/"+secret, 0, acceptXML)
+			if err != nil {
+				t.Fatalf("Do: %v", err)
+			}
+			if resp.Class != c.want {
+				t.Fatalf("class = %s, want %s", resp.Class, c.want)
+			}
+			st := r.gate.State()
+			if c.blocked == 0 {
+				if st.BlockedUntil.After(t0) {
+					t.Errorf("gate blocked until %s, want unblocked", st.BlockedUntil)
+				}
+			} else if want := t0.Add(c.blocked); !st.BlockedUntil.Equal(want) {
+				t.Errorf("blocked until %s, want %s", st.BlockedUntil, want)
+			}
+			if st.AuthFailed != c.latched {
+				t.Errorf("auth latch = %v, want %v", st.AuthFailed, c.latched)
+			}
+		})
+	}
+}
