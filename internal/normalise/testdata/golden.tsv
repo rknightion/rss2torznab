@@ -1,0 +1,69 @@
+# Synthetic titles in the site house style. Profile: release group EXAMPLEGRP, title_strip ^PIN\d\s+, default country tags and daily categories.
+# forms and rendered are in render order (standard, daily, pack, one-off) and joined by "," and "|". Empty cells mean nil.
+raw	category	type	forms	rendered	season	ep_from	ep_to	air_date	year	is_pack	country	name_fold	ok
+Harbour Lights S12E34 (Nov 29 2026) [1080p mp4 subs]	Soaps	HD1080p	standard,daily	Harbour.Lights.S12E34.1080p.HDTV.h264-EXAMPLEGRP|Harbour.Lights.2026.11.29.1080p.HDTV.h264-EXAMPLEGRP	12	34	34	2026-11-29		0		harbour lights	1
+Harbour Lights S12E34 (29 Nov 2026) [540p mp4 subs]	Soaps	SD	standard,daily	Harbour.Lights.S12E34.540p.HDTV.h264-EXAMPLEGRP|Harbour.Lights.2026.11.29.540p.HDTV.h264-EXAMPLEGRP	12	34	34	2026-11-29		0		harbour lights	1
+Marlowe's Kitchen S03E09 (8th Oct 2026) [720p mp4]	Entertainment	HD720p	standard,daily	Marlowes.Kitchen.S03E09.720p.HDTV.h264-EXAMPLEGRP|Marlowes.Kitchen.2026.10.08.720p.HDTV.h264-EXAMPLEGRP	3	9	9	2026-10-08		0		marlowes kitchen	1
+Quiz Nights (October 28 2026) [540p mp4 subs]	Entertainment	SD	daily	Quiz.Nights.2026.10.28.540p.HDTV.h264-EXAMPLEGRP				2026-10-28		0		quiz nights	1
+Quiz Nights (04 October 2026) [576p mp4]	Documentaries	SD	daily,one-off	Quiz.Nights.2026.10.04.576p.HDTV.h264-EXAMPLEGRP|Quiz.Nights.2026.576p.HDTV.h264-EXAMPLEGRP				2026-10-04		0		quiz nights	1
+Fell Rescue Diaries (2nd October 2026) [Web (x264)] [AU]	Documentaries	SD	daily,one-off	Fell.Rescue.Diaries.2026.10.02.AU.WEB-DL.h264-EXAMPLEGRP|Fell.Rescue.Diaries.2026.WEB-DL.h264-EXAMPLEGRP				2026-10-02		0	AU	fell rescue diaries	1
+Fell Rescue Diaries (2026-10-02)[540p]	Documentaries	SD	daily,one-off	Fell.Rescue.Diaries.2026.10.02.540p.HDTV.h264-EXAMPLEGRP|Fell.Rescue.Diaries.2026.540p.HDTV.h264-EXAMPLEGRP				2026-10-02		0		fell rescue diaries	1
+Drift Cove S02E05 [1080p HCSubs MKV] [FIN]	Drama	HD1080p	standard	Drift.Cove.S02E05.1080p.HDTV.h264-EXAMPLEGRP	2	5	5			0		drift cove	1
+The Salt Road - Series 3 (2024) [1080p mp4 subs]	Documentaries	HD1080p Pack	pack	The.Salt.Road.S03.1080p.HDTV.h264-EXAMPLEGRP	3				2024	1		salt road	1
+The Salt Road Series 3 (2024) [540p mp4 subs]	Documentaries	SD Pack	pack	The.Salt.Road.S03.540p.HDTV.h264-EXAMPLEGRP	3				2024	1		salt road	1
+Tidewater Tales - Series 1 720p (2019)	Documentaries	HD720p Pack	pack	Tidewater.Tales.S01.720p.HDTV.h264-EXAMPLEGRP	1				2019	1		tidewater tales	1
+Plum and Pear Series 1 ( 2025) [540p mp4 subs]	Documentaries	SD Pack	pack	Plum.and.Pear.S01.540p.HDTV.h264-EXAMPLEGRP	1				2025	1		plum and pear	1
+Moor Life - Series 53 (2013-14) [mp4] [CA]	Documentaries	SD Pack	pack	Moor.Life.S53.CA.HDTV.h264-EXAMPLEGRP	53				2013	1	CA	moor life	1
+Valley Calendar S2026E39 (Nov 29 2026) [540p mp4 subs] [NZ]	Documentaries	SD	standard,daily	Valley.Calendar.S2026E39.NZ.540p.HDTV.h264-EXAMPLEGRP|Valley.Calendar.2026.11.29.NZ.540p.HDTV.h264-EXAMPLEGRP	2026	39	39	2026-11-29		0	NZ	valley calendar	1
+Memory Masters - s08e21-25 (04-MAY-2026 - 08-MAY-2026) [576p mkv subs]	Entertainment	SD Pack	standard	Memory.Masters.S08E21E22E23E24E25.576p.HDTV.h264-EXAMPLEGRP	8	21	25		2026	0		memory masters	1
+Low Tide Detectives S01E01-E02 [720p mp4]	Drama	HD720p	standard	Low.Tide.Detectives.S01E01E02.720p.HDTV.h264-EXAMPLEGRP	1	1	2			0		low tide detectives	1
+Northern Skies - Part 2 (2026) [540p mp4]	Documentaries	SD	one-off	Northern.Skies.Part2.2026.540p.HDTV.h264-EXAMPLEGRP					2026	0		northern skies	1
+Torchlight Races - 2026 Grand Final (Nov 28 2026) [540p mp4]mp4]	Sport	SD	daily	Torchlight.Races.2026.11.28.540p.HDTV.h264-EXAMPLEGRP				2026-11-28		0		torchlight races	1
+Big Harbour AU S04E02 (29 Nov 2026) [540p WEB-DL] [AU] *Note*	Entertainment	SD	standard,daily	Big.Harbour.AU.S04E02.AU.540p.WEB-DL.h264-EXAMPLEGRP|Big.Harbour.AU.2026.11.29.AU.540p.WEB-DL.h264-EXAMPLEGRP	4	2	2	2026-11-29		0	AU	big harbour au	1
+Astra Mysteries (Éloïse et Marc) S01E01 - Haunted Part One (October 28 2026) [1080p HCSubs MP4][FRE] * REPACK 125478 *	Drama	HD1080p	standard,daily	Astra.Mysteries.Eloise.et.Marc.S01E01.REPACK.1080p.HDTV.h264-EXAMPLEGRP|Astra.Mysteries.Eloise.et.Marc.2026.10.28.REPACK.1080p.HDTV.h264-EXAMPLEGRP	1	1	1	2026-10-28		0		astra mysteries eloise et marc	1
+Reef Patrol - Series 2 (2023) [mp4] [CA] **REPACK--SEE NOTE**	Documentaries	SD Pack	pack	Reef.Patrol.S02.CA.HDTV.h264-EXAMPLEGRP	2				2023	1	CA	reef patrol	1
+PIN3 Wild Orchard (2014) [720p subs mp4]	Documentaries	HD720p Pack	one-off	Wild.Orchard.2014.720p.HDTV.h264-EXAMPLEGRP					2014	0		wild orchard	1
+Mill Lane Mondays S01E01 (09 May 2026) [1080p mp4] *see note*	Entertainment	HD1080p	standard,daily	Mill.Lane.Mondays.S01E01.1080p.HDTV.h264-EXAMPLEGRP|Mill.Lane.Mondays.2026.05.09.1080p.HDTV.h264-EXAMPLEGRP	1	1	1	2026-05-09		0		mill lane mondays	1
+Ridge Line S01E01 [2160p mkv HEVC]	Drama	HD2160p	standard	Ridge.Line.S01E01.2160p.HDTV.x265-EXAMPLEGRP	1	1	1			0		ridge line	1
+Ridge Line S01E02 [480p mp4]	Drama	SD	standard	Ridge.Line.S01E02.480p.HDTV.h264-EXAMPLEGRP	1	2	2			0		ridge line	1
+Ridge Line S01E03 [468p mp4]	Drama	SD	standard	Ridge.Line.S01E03.468p.HDTV.h264-EXAMPLEGRP	1	3	3			0		ridge line	1
+Ridge Line S01E04 [SD mp4]	Drama	SD	standard	Ridge.Line.S01E04.HDTV.h264-EXAMPLEGRP	1	4	4			0		ridge line	1
+Ridge Line S01E05 [mp4]	Drama	SD	standard	Ridge.Line.S01E05.HDTV.h264-EXAMPLEGRP	1	5	5			0		ridge line	1
+Ridge Line S01E06 [mp4]	Drama	HD1080p	standard	Ridge.Line.S01E06.1080p.HDTV.h264-EXAMPLEGRP	1	6	6			0		ridge line	1
+Ridge Line S01E07 [576p mp4]	Drama	SD	standard	Ridge.Line.S01E07.576p.HDTV.h264-EXAMPLEGRP	1	7	7			0		ridge line	1
+Ridge Line S02E01 [720p WEB-DL]	Drama	HD720p	standard	Ridge.Line.S02E01.720p.WEB-DL.h264-EXAMPLEGRP	2	1	1			0		ridge line	1
+Ridge Line S02E02 [540p WebDL x264]	Drama	SD	standard	Ridge.Line.S02E02.540p.WEB-DL.h264-EXAMPLEGRP	2	2	2			0		ridge line	1
+Ridge Line S02E03 [Web]	Drama	SD	standard	Ridge.Line.S02E03.WEB-DL.h264-EXAMPLEGRP	2	3	3			0		ridge line	1
+Ridge Line S02E04 [WEBRip 720p]	Drama	HD720p	standard	Ridge.Line.S02E04.720p.WEBRip.h264-EXAMPLEGRP	2	4	4			0		ridge line	1
+Ridge Line S02E05 [Webrip(x264)]	Drama	SD	standard	Ridge.Line.S02E05.WEBRip.h264-EXAMPLEGRP	2	5	5			0		ridge line	1
+Ridge Line S02E06 [PDTV mp4]	Drama	SD	standard	Ridge.Line.S02E06.HDTV.h264-EXAMPLEGRP	2	6	6			0		ridge line	1
+Ridge Line S02E07 HDTV 540p mp4 Subs	Drama	SD	standard	Ridge.Line.S02E07.540p.HDTV.h264-EXAMPLEGRP	2	7	7			0		ridge line	1
+Ridge Line S02E08 [VHSRip XviD]	Drama	SD	standard	Ridge.Line.S02E08.VHSRip.XviD-EXAMPLEGRP	2	8	8			0		ridge line	1
+Ridge Line S02E09 [DVDRip]	Drama	SD	standard	Ridge.Line.S02E09.DVDRip.h264-EXAMPLEGRP	2	9	9			0		ridge line	1
+Ridge Line S03E01 [avi]	Drama	SD	standard	Ridge.Line.S03E01.HDTV.XviD-EXAMPLEGRP	3	1	1			0		ridge line	1
+Ridge Line S03E02 [mp4] (DivX)	Drama	SD	standard	Ridge.Line.S03E02.HDTV.XviD-EXAMPLEGRP	3	2	2			0		ridge line	1
+Ridge Line S03E03 [1080p mkv x265]	Drama	HD1080p	standard	Ridge.Line.S03E03.1080p.HDTV.x265-EXAMPLEGRP	3	3	3			0		ridge line	1
+Ridge Line S03E04 [1080p h265]	Drama	HD1080p	standard	Ridge.Line.S03E04.1080p.HDTV.x265-EXAMPLEGRP	3	4	4			0		ridge line	1
+Ridge Line S03E05 [720p AVC]	Drama	HD720p	standard	Ridge.Line.S03E05.720p.HDTV.h264-EXAMPLEGRP	3	5	5			0		ridge line	1
+Night Owls: Series 45 - Wraith (May 2026) [mp3]	Radio	Radio	pack	Night.Owls.S45.HDTV.h264-EXAMPLEGRP	45				2026	1		night owls	1
+Life Stories S9 (May 2026) [mp3]	Radio	Radio	pack	Life.Stories.S09.HDTV.h264-EXAMPLEGRP	9				2026	1		life stories	1
+Cinder Hollow (1977) mkv	Movies	SD	one-off	Cinder.Hollow.1977.HDTV.h264-EXAMPLEGRP					1977	0		cinder hollow	1
+A Midsummer Storm (1968) 1080p mkv	Movies	HD1080p	one-off	A.Midsummer.Storm.1968.1080p.HDTV.h264-EXAMPLEGRP					1968	0		a midsummer storm	1
+The Last Lighthouse Keeper (1983) [avi] [AU]	Movies	SD	one-off	The.Last.Lighthouse.Keeper.1983.HDTV.XviD-EXAMPLEGRP					1983	0	AU	last lighthouse keeper	1
+Station Nine - Series (1982) [SD VHSRip]	Documentaries	SD Pack	one-off	Station.Nine.1982.VHSRip.h264-EXAMPLEGRP					1982	0		station nine	1
+Autumn Notes - September (1999) [SD mkv subs]	Documentaries	SD Pack	one-off	Autumn.Notes.1999.HDTV.h264-EXAMPLEGRP					1999	0		autumn notes	1
+Rock & Roll Tonight (Nov 28 2026) [540p mp4]	Entertainment	SD	daily	Rock.and.Roll.Tonight.2026.11.28.540p.HDTV.h264-EXAMPLEGRP				2026-11-28		0		rock and roll tonight	1
+The Cobbler's Daughter S01E01 [540p]	Drama	SD	standard	The.Cobblers.Daughter.S01E01.540p.HDTV.h264-EXAMPLEGRP	1	1	1			0		cobblers daughter	1
+I'm a Gardener... Unpacked - S03E13 (28 Nov 2026) [576p mp4]	Entertainment	SD	standard,daily	Im.a.Gardener.Unpacked.S03E13.576p.HDTV.h264-EXAMPLEGRP|Im.a.Gardener.Unpacked.2026.11.28.576p.HDTV.h264-EXAMPLEGRP	3	13	13	2026-11-28		0		im a gardener unpacked	1
+100% Heron (27 Oct 2026) [WEBRip 720p subs mkv]	Kids	HD720p	daily,one-off	100.Heron.2026.10.27.720p.WEBRip.h264-EXAMPLEGRP|100.Heron.2026.720p.WEBRip.h264-EXAMPLEGRP				2026-10-27		0		100 heron	1
+Canal Cruises S03E01 (28 Oct 2026 [540p mp4 subs] *Note*	Documentaries	SD	standard,daily	Canal.Cruises.S03E01.540p.HDTV.h264-EXAMPLEGRP|Canal.Cruises.2026.10.28.540p.HDTV.h264-EXAMPLEGRP	3	1	1	2026-10-28		0		canal cruises	1
+Spring Digs 720p (28 Oct 2026)[mp4][subs]	Documentaries	HD720p	daily,one-off	Spring.Digs.2026.10.28.720p.HDTV.h264-EXAMPLEGRP|Spring.Digs.2026.720p.HDTV.h264-EXAMPLEGRP				2026-10-28		0		spring digs	1
+Evening Headlines (28 Nov 2026)[mp4]	News	SD	daily	Evening.Headlines.2026.11.28.HDTV.h264-EXAMPLEGRP				2026-11-28		0		evening headlines	1
+Talk Shop - British Classics (28 Nov 2026)[mp4][subs]	Documentaries	SD	daily,one-off	Talk.Shop.2026.11.28.HDTV.h264-EXAMPLEGRP|Talk.Shop.2026.HDTV.h264-EXAMPLEGRP				2026-11-28		0		talk shop	1
+Number Games S2024E250 (21 Mar 2026) WEB-DL 576p MKV [subs]	Entertainment	SD	standard,daily	Number.Games.S2024E250.576p.WEB-DL.h264-EXAMPLEGRP|Number.Games.2026.03.21.576p.WEB-DL.h264-EXAMPLEGRP	2024	250	250	2026-03-21		0		number games	1
+Match Night 2026-27 (28 Nov 2026) [1080p subs] mp4	Sport	HD1080p	daily	Match.Night.2026.27.2026.11.28.1080p.HDTV.h264-EXAMPLEGRP				2026-11-28		0		match night 2026 27	1
+Drama Collection 174 **SEE LISTING** [mp3]	Radio	Radio								0		drama collection 174 see listing mp3	0
+Harbour Lights 2013 Yearly Pack	Soaps	SD Pack								0		harbour lights 2013 yearly pack	0
+Old Whistle Quiz (unreleased 1) VHS TV Rip (416p AC3)	Entertainment	SD								0		old whistle quiz unreleased 1 vhs tv rip 416p ac3	0
+Quiz Nights Weekly Pack (16 March 2026 - 21 March 2026) [540p mp4 subs] [IRL] *Note*	Entertainment	SD Pack								0		quiz nights weekly pack 16 march 2026 21 march 2026 540p mp4 subs irl note	0
+Night Quiz [540p mp4]	Entertainment	SD								0		night quiz 540p mp4	0

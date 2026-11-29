@@ -1,0 +1,438 @@
+// Package normalise turns a tracker's house-style titles ("Title - episode info - date - [extras]")
+// into scene-style names Sonarr parses. Parse takes a stored release apart; Render puts the parts
+// back together in one of four forms.
+package normalise
+
+import (
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+
+	"github.com/rknightion/rss2torznab/internal/model"
+)
+
+// Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
+// keys with an older version are re-derived in the background.
+const Version = 1
+
+// Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
+// Name (the cleaned raw text, for search) and the profile fields are set, and the caller serves Raw.
+type Parsed struct {
+	Raw          string
+	OK           bool
+	Name         string // series name, as written
+	EpisodeTitle string // text after " - ", kept for special-episode searches, never rendered
+	Country      string // upper-case country tag from brackets, or ""
+
+	Season, EpisodeFrom, EpisodeTo *int
+	AirDate                        *model.Date
+	Year                           *int // year in brackets, only when there is no air date
+	Part                           *int // "Part N" with no season, when the profile does not turn it into an episode
+	IsPack                         bool
+	Repack                         bool
+
+	Resolution string // "1080p", or "" for SD
+	Source     string // HDTV, WEB-DL, WEBRip, VHSRip or DVDRip
+	Codec      string // h264, x265 or XviD
+	Forms      model.FormSet
+
+	Group       string // release group, from the profile
+	ProfileHash string
+	// Defaulted names the fields filled from defaults or the site type: resolution, source, codec.
+	Defaulted []string
+}
+
+const (
+	monthAlt  = `jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?`
+	techTrail = `(?:\d{3,4}p|sd|web[-. ]?dl|web[-. ]?rip|[hp]dtv|vhs[-. ]?rip|dvd[-. ]?rip|hevc|x26[45]|h\.?26[45]|xvid|mkv|mp4|mp3|subs|hcsubs)`
+)
+
+var (
+	reNote        = regexp.MustCompile(`\*+[^*]*\*+`)
+	reRepackWord  = regexp.MustCompile(`(?i)\brepack\b`)
+	rePackPhrase  = regexp.MustCompile(`(?i)\b(?:daily|weekly|monthly|yearly|annual)\s+pack\b`)
+	reSpaces      = regexp.MustCompile(`\s+`)
+	reEp          = regexp.MustCompile(`(?i)\bs(\d{1,4})e(\d{1,4})(?:-e?(\d{1,4}))?\b`)
+	reSeriesN     = regexp.MustCompile(`(?i)\bseries\s+(\d{1,3})\b`)
+	reSeriesBare  = regexp.MustCompile(`(?i)\bseries\b`)
+	reSOnly       = regexp.MustCompile(`\bS(\d{1,3})\b`)
+	reParen       = regexp.MustCompile(`\(([^()\[\]]*)`)
+	reParenStart  = regexp.MustCompile(`(?i)^\s*(?:\d|(?:` + monthAlt + `)\b)`)
+	reParenDate   = regexp.MustCompile(`\([^()\[\]]*\b\d{4}\b[^()\[\]]*\)?`)
+	reFourDigits  = regexp.MustCompile(`\b\d{4}\b`)
+	reYear        = regexp.MustCompile(`\b((?:19|20)\d\d)\b`)
+	reDayFirst    = regexp.MustCompile(`(?i)\b(\d{1,2})(?:st|nd|rd|th)?[\s-]+(` + monthAlt + `)\b\.?[\s-]+(\d{4})\b`)
+	reMonthFirst  = regexp.MustCompile(`(?i)\b(` + monthAlt + `)\b\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b`)
+	reISO         = regexp.MustCompile(`\b(\d{4})-(\d{2})-(\d{2})\b`)
+	reSeparator   = regexp.MustCompile(`\s[-–—]\s`)
+	rePartOnly    = regexp.MustCompile(`(?i)^part\s+(\d{1,3})$`)
+	rePartTrail   = regexp.MustCompile(`(?i)^(.*\S)\s+part\s+(\d{1,3})$`)
+	reTrailTech   = regexp.MustCompile(`(?i)[\s-]+` + techTrail + `$`)
+	reBracket     = regexp.MustCompile(`\[([^\[\]]*)\]`)
+	reRes         = regexp.MustCompile(`\b(\d{3,4})p\b`)
+	reSD          = regexp.MustCompile(`\bsd\b`)
+	reWebRip      = regexp.MustCompile(`\bweb[-. ]?rip\b`)
+	reWebDL       = regexp.MustCompile(`\bweb[-. ]?dl\b|\bweb\b`)
+	reVHS         = regexp.MustCompile(`\bvhs[-. ]?rip\b`)
+	reDVD         = regexp.MustCompile(`\bdvd[-. ]?rip\b`)
+	reTV          = regexp.MustCompile(`\b[hp]dtv\b`)
+	reX265        = regexp.MustCompile(`\b(?:hevc|x265|h[-. ]?265)\b`)
+	reX264        = regexp.MustCompile(`\b(?:x264|h[-. ]?264|avc)\b`)
+	reXvid        = regexp.MustCompile(`\b(?:xvid|divx|avi)\b`)
+	monthByPrefix = map[string]int{"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+)
+
+type markerKind int
+
+const (
+	kindNone markerKind = iota
+	kindEp
+	kindSeriesN
+	kindSeriesBare
+	kindSeasonOnly
+	kindParen
+	kindBracket
+)
+
+type marker struct {
+	kind     markerKind
+	pos, end int
+	sub      []string // submatches of the marker, for kindEp and kindSeriesN
+}
+
+// findMarker returns the earliest place where the series name ends.
+func findMarker(s string) marker {
+	best := marker{kind: kindNone, pos: len(s) + 1}
+	consider := func(m marker) {
+		if m.pos < best.pos {
+			best = m
+		}
+	}
+	if m := reEp.FindStringSubmatchIndex(s); m != nil {
+		consider(marker{kindEp, m[0], m[1], submatches(s, m)})
+	}
+	if m := reSeriesN.FindStringSubmatchIndex(s); m != nil {
+		consider(marker{kindSeriesN, m[0], m[1], submatches(s, m)})
+	}
+	if m := reSeriesBare.FindStringIndex(s); m != nil {
+		consider(marker{kind: kindSeriesBare, pos: m[0], end: m[1]})
+	}
+	if m := reSOnly.FindStringSubmatchIndex(s); m != nil {
+		consider(marker{kindSeasonOnly, m[0], m[1], submatches(s, m)})
+	}
+	if pos := findParenMarker(s); pos >= 0 {
+		consider(marker{kind: kindParen, pos: pos, end: pos})
+	}
+	if pos := strings.IndexByte(s, '['); pos >= 0 {
+		consider(marker{kind: kindBracket, pos: pos, end: pos})
+	}
+	if best.kind == kindNone {
+		return marker{}
+	}
+	return best
+}
+
+func submatches(s string, idx []int) []string {
+	out := make([]string, len(idx)/2)
+	for i := range out {
+		if idx[2*i] >= 0 {
+			out[i] = s[idx[2*i]:idx[2*i+1]]
+		}
+	}
+	return out
+}
+
+// findParenMarker returns the offset of the first "(" that opens a date or year.
+func findParenMarker(s string) int {
+	for _, m := range reParen.FindAllStringSubmatchIndex(s, -1) {
+		content := s[m[2]:m[3]]
+		if reParenStart.MatchString(content) && reFourDigits.MatchString(content) {
+			return m[0]
+		}
+	}
+	return -1
+}
+
+// stripNotes removes "*...*" notes and reports whether one of them said REPACK.
+func stripNotes(s string) (string, bool) {
+	repack := false
+	for _, n := range reNote.FindAllString(s, -1) {
+		if reRepackWord.MatchString(n) {
+			repack = true
+		}
+	}
+	s = reNote.ReplaceAllString(s, " ")
+	return strings.ReplaceAll(s, "*", " "), repack
+}
+
+// stripTrailingTech removes trailing resolution, source, codec and container words from s and
+// returns them, so they still count as extras.
+func stripTrailingTech(s string) (rest, moved string) {
+	for {
+		loc := reTrailTech.FindStringIndex(s)
+		if loc == nil {
+			return s, moved
+		}
+		moved += " " + s[loc[0]:]
+		s = s[:loc[0]]
+	}
+}
+
+const nameTrim = " \t-:,;–—"
+
+type datePos struct {
+	pos  int
+	date model.Date
+}
+
+// findDates returns every valid calendar date in s, in order.
+func findDates(s string) []model.Date {
+	var found []datePos
+	add := func(pos, y, mo, d int) {
+		if dt := (model.Date{Year: y, Month: mo, Day: d}); dt.Valid() {
+			found = append(found, datePos{pos, dt})
+		}
+	}
+	atoi := func(x string) int { n, _ := strconv.Atoi(x); return n }
+	month := func(x string) int { return monthByPrefix[strings.ToLower(x[:3])] }
+	for _, m := range reDayFirst.FindAllStringSubmatchIndex(s, -1) {
+		g := submatches(s, m)
+		add(m[0], atoi(g[3]), month(g[2]), atoi(g[1]))
+	}
+	for _, m := range reMonthFirst.FindAllStringSubmatchIndex(s, -1) {
+		g := submatches(s, m)
+		add(m[0], atoi(g[3]), month(g[1]), atoi(g[2]))
+	}
+	for _, m := range reISO.FindAllStringSubmatchIndex(s, -1) {
+		g := submatches(s, m)
+		add(m[0], atoi(g[1]), atoi(g[2]), atoi(g[3]))
+	}
+	sort.SliceStable(found, func(i, j int) bool { return found[i].pos < found[j].pos })
+	out := make([]model.Date, len(found))
+	for i, f := range found {
+		out[i] = f.date
+	}
+	return out
+}
+
+func intPtr(n int) *int { return &n }
+
+// Parse takes a stored release apart under the site profile.
+func Parse(r model.Release, p Profile) Parsed {
+	base := Parsed{Raw: r.RawTitle, Group: p.ReleaseGroup, ProfileHash: p.Hash}
+	s := r.RawTitle
+	for _, re := range p.TitleStrip {
+		if re != nil {
+			s = re.ReplaceAllString(s, "")
+		}
+	}
+	unplaced := base
+	unplaced.Name = strings.TrimSpace(s)
+
+	s, repack := stripNotes(s)
+	s = strings.TrimSpace(reSpaces.ReplaceAllString(s, " "))
+	if rePackPhrase.MatchString(s) {
+		return unplaced
+	}
+	m := findMarker(s)
+	if m.kind == kindNone {
+		return unplaced
+	}
+
+	out := base
+	out.Repack = repack
+	var epTitle, extras, tail string
+	head := s[:m.pos]
+	epLike := m.kind == kindEp || m.kind == kindSeriesN || m.kind == kindSeasonOnly || m.kind == kindSeriesBare
+	switch m.kind {
+	case kindEp:
+		season, _ := strconv.Atoi(m.sub[1])
+		from, _ := strconv.Atoi(m.sub[2])
+		to := from
+		if m.sub[3] != "" {
+			to, _ = strconv.Atoi(m.sub[3])
+		}
+		if to < from || to-from > 99 {
+			to = from
+		}
+		out.Season, out.EpisodeFrom, out.EpisodeTo = intPtr(season), intPtr(from), intPtr(to)
+	case kindSeriesN, kindSeasonOnly:
+		n, _ := strconv.Atoi(m.sub[1])
+		out.Season, out.IsPack = intPtr(n), true
+	}
+	if epLike {
+		rest := s[m.end:]
+		b := len(rest)
+		if i := findParenMarker(rest); i >= 0 {
+			b = i
+		}
+		if i := strings.IndexByte(rest, '['); i >= 0 && i < b {
+			b = i
+		}
+		mid := strings.TrimSpace(rest[:b])
+		tail = rest[b:]
+		if strings.HasPrefix(mid, "-") || strings.HasPrefix(mid, "–") || strings.HasPrefix(mid, "—") {
+			var moved string
+			epTitle, moved = stripTrailingTech(strings.Trim(mid, nameTrim))
+			extras += moved
+		} else {
+			extras += " " + mid
+		}
+	} else {
+		tail = s[m.pos:]
+	}
+
+	head, moved := stripTrailingTech(strings.TrimSpace(head))
+	extras += moved
+	name := strings.Trim(head, nameTrim)
+	if !epLike {
+		if loc := reSeparator.FindStringIndex(name); loc != nil && loc[0] > 0 {
+			name, epTitle = strings.TrimSpace(name[:loc[0]]), strings.TrimSpace(name[loc[1]:])
+		}
+		if g := rePartOnly.FindStringSubmatch(epTitle); g != nil {
+			n, _ := strconv.Atoi(g[1])
+			out.Part, epTitle = intPtr(n), ""
+		} else if g := rePartTrail.FindStringSubmatch(name); g != nil && epTitle == "" {
+			n, _ := strconv.Atoi(g[2])
+			name, out.Part = strings.TrimSpace(g[1]), intPtr(n)
+		}
+	}
+	if Fold(name) == "" {
+		return unplaced
+	}
+	out.Name, out.EpisodeTitle = name, epTitle
+
+	// Dates and year.
+	dates := findDates(tail)
+	switch {
+	case len(dates) == 1:
+		d := dates[0]
+		out.AirDate = &d
+	case len(dates) > 1:
+		out.Year = intPtr(dates[len(dates)-1].Year)
+	}
+	if out.AirDate == nil && out.Year == nil {
+		for _, g := range reParen.FindAllStringSubmatch(tail, -1) {
+			if y := reYear.FindStringSubmatch(g[1]); y != nil {
+				n, _ := strconv.Atoi(y[1])
+				out.Year = intPtr(n)
+				break
+			}
+		}
+	}
+
+	// Extras: country, resolution, source, codec, REPACK.
+	for _, g := range reBracket.FindAllStringSubmatch(tail, -1) {
+		if c := strings.TrimSpace(g[1]); p.hasCountry(c) {
+			out.Country = strings.ToUpper(c)
+			break
+		}
+	}
+	tech := strings.ToLower(reParenDate.ReplaceAllString(tail, " ") + " " + extras)
+	if reRepackWord.MatchString(tech) {
+		out.Repack = true
+	}
+	out.applyTech(tech, r.Type)
+
+	// Forms.
+	if out.Part != nil && p.PartAsEpisode && out.Season == nil {
+		out.Season, out.EpisodeFrom, out.EpisodeTo = intPtr(1), intPtr(*out.Part), intPtr(*out.Part)
+		out.Part = nil
+	}
+	switch {
+	case out.Season != nil && out.EpisodeFrom != nil:
+		out.Forms = model.FormStandard
+		if out.AirDate != nil {
+			out.Forms |= model.FormDaily
+		}
+	case out.IsPack:
+		out.Forms = model.FormPack
+	case out.AirDate != nil:
+		out.Forms = model.FormDaily
+		if !p.isDailyCategory(r.CategoryName) {
+			out.Forms |= model.FormOneOff
+		}
+	case out.Year != nil:
+		out.Forms = model.FormOneOff
+	}
+	if out.Forms == 0 {
+		return unplaced
+	}
+	out.OK = true
+	return out
+}
+
+// applyTech reads resolution, source and codec from the lower-cased extras text, filling gaps from
+// the site type and the house defaults (D13) and recording what it defaulted.
+func (o *Parsed) applyTech(tech, siteType string) {
+	if g := reRes.FindStringSubmatch(tech); g != nil {
+		o.Resolution = g[1] + "p"
+	} else if !reSD.MatchString(tech) {
+		switch {
+		case strings.HasPrefix(siteType, "HD2160p"):
+			o.Resolution = "2160p"
+		case strings.HasPrefix(siteType, "HD1080p"):
+			o.Resolution = "1080p"
+		case strings.HasPrefix(siteType, "HD720p"):
+			o.Resolution = "720p"
+		}
+		if o.Resolution != "" {
+			o.Defaulted = append(o.Defaulted, "resolution")
+		}
+	}
+	switch {
+	case reWebRip.MatchString(tech):
+		o.Source = "WEBRip"
+	case reWebDL.MatchString(tech):
+		o.Source = "WEB-DL"
+	case reVHS.MatchString(tech):
+		o.Source = "VHSRip"
+	case reDVD.MatchString(tech):
+		o.Source = "DVDRip"
+	case reTV.MatchString(tech):
+		o.Source = "HDTV"
+	default:
+		o.Source = "HDTV"
+		o.Defaulted = append(o.Defaulted, "source")
+	}
+	switch {
+	case reX265.MatchString(tech):
+		o.Codec = "x265"
+	case reX264.MatchString(tech):
+		o.Codec = "h264"
+	case reXvid.MatchString(tech):
+		o.Codec = "XviD"
+	default:
+		o.Codec = "h264"
+		o.Defaulted = append(o.Defaulted, "codec")
+	}
+}
+
+func copyInt(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	n := *p
+	return &n
+}
+
+// Keys derives the search keys. For a title that could not be placed only NameFold is set, from the
+// cleaned raw text, so text search still finds it.
+func (p Parsed) Keys() model.Keys {
+	k := model.Keys{NameFold: pad(Fold(p.Name)), Version: Version, ProfileHash: p.ProfileHash}
+	if !p.OK {
+		return k
+	}
+	k.EpisodeTitleFold = pad(Fold(p.EpisodeTitle))
+	k.Country = p.Country
+	k.Season, k.EpisodeFrom, k.EpisodeTo = copyInt(p.Season), copyInt(p.EpisodeFrom), copyInt(p.EpisodeTo)
+	if p.AirDate != nil {
+		d := *p.AirDate
+		k.AirDate = &d
+	}
+	k.Year = copyInt(p.Year)
+	k.IsPack = p.IsPack
+	k.Forms = p.Forms
+	return k
+}

@@ -1,0 +1,327 @@
+package normalise
+
+import (
+	"bufio"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/rknightion/rss2torznab/internal/config"
+	"github.com/rknightion/rss2torznab/internal/model"
+)
+
+func testProfile(t testing.TB, mod func(*config.Site)) Profile {
+	t.Helper()
+	site := config.Site{
+		ReleaseGroup:    "EXAMPLEGRP",
+		TitleStrip:      []string{`^PIN\d\s+`},
+		CountryTags:     []string{"AU", "NZ", "CA", "IE", "US"},
+		DailyCategories: []string{"News", "Soaps", "Sport", "Current Affairs", "Entertainment"},
+		FlagLabels:      "unknown",
+	}
+	if mod != nil {
+		mod(&site)
+	}
+	p, err := ProfileFromConfig(site)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func intStr(p *int) string {
+	if p == nil {
+		return ""
+	}
+	return strconv.Itoa(*p)
+}
+
+type goldenRow struct {
+	raw, cat, typ, forms, rendered, season, from, to, air, year, pack, country, fold, ok string
+}
+
+func readGolden(t *testing.T) []goldenRow {
+	t.Helper()
+	f, err := os.Open("testdata/golden.tsv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	var rows []goldenRow
+	sc := bufio.NewScanner(f)
+	header := false
+	for sc.Scan() {
+		line := sc.Text()
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		if !header {
+			header = true
+			continue
+		}
+		c := strings.Split(line, "\t")
+		if len(c) != 14 {
+			t.Fatalf("golden row has %d columns, want 14: %q", len(c), line)
+		}
+		rows = append(rows, goldenRow{c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], c[8], c[9], c[10], c[11], c[12], c[13]})
+	}
+	if err := sc.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return rows
+}
+
+func TestGolden(t *testing.T) {
+	p := testProfile(t, nil)
+	for _, row := range readGolden(t) {
+		t.Run(row.raw, func(t *testing.T) {
+			got := Parse(model.Release{RawTitle: row.raw, CategoryName: row.cat, Type: row.typ}, p)
+			if gotOK := map[bool]string{true: "1", false: "0"}[got.OK]; gotOK != row.ok {
+				t.Fatalf("ok = %s, want %s", gotOK, row.ok)
+			}
+			k := got.Keys()
+			var names, rendered []string
+			for _, f := range Ordered(k.Forms) {
+				names = append(names, FormName(f))
+				r, ok := Render(got, f, "")
+				if !ok {
+					t.Errorf("Render(%s) not ok", FormName(f))
+				}
+				rendered = append(rendered, r)
+			}
+			if g := strings.Join(names, ","); g != row.forms {
+				t.Errorf("forms = %q, want %q", g, row.forms)
+			}
+			if g := strings.Join(rendered, "|"); g != row.rendered {
+				t.Errorf("rendered = %q, want %q", g, row.rendered)
+			}
+			air := ""
+			if k.AirDate != nil {
+				air = k.AirDate.String()
+			}
+			pack := "0"
+			if k.IsPack {
+				pack = "1"
+			}
+			checks := []struct{ name, got, want string }{
+				{"season", intStr(k.Season), row.season},
+				{"ep_from", intStr(k.EpisodeFrom), row.from},
+				{"ep_to", intStr(k.EpisodeTo), row.to},
+				{"air_date", air, row.air},
+				{"year", intStr(k.Year), row.year},
+				{"is_pack", pack, row.pack},
+				{"country", k.Country, row.country},
+				{"name_fold", strings.TrimSpace(k.NameFold), row.fold},
+			}
+			for _, c := range checks {
+				if c.got != c.want {
+					t.Errorf("%s = %q, want %q", c.name, c.got, c.want)
+				}
+			}
+			if k.NameFold != "" && (k.NameFold[0] != ' ' || k.NameFold[len(k.NameFold)-1] != ' ') {
+				t.Errorf("NameFold %q is not space-padded", k.NameFold)
+			}
+			if k.Version != Version || k.ProfileHash != p.Hash || p.Hash == "" {
+				t.Errorf("Version/ProfileHash not stamped: %d %q", k.Version, k.ProfileHash)
+			}
+			if got.Raw != row.raw {
+				t.Errorf("Raw = %q, want passthrough of %q", got.Raw, row.raw)
+			}
+		})
+	}
+}
+
+func TestFold(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"Rock & Roll", "rock and roll"},
+		{"Rock&Roll", "rock and roll"},
+		{"Marlowe's Kitchen", "marlowes kitchen"},
+		{"Marlowe\xe2\x80\x99s Kitchen", "marlowes kitchen"},
+		{"S.W.A.L.K.", "swalk"},
+		{"The Cobbler's Daughter", "cobblers daughter"},
+		{"The  Salt   Road", "salt road"},
+		{"The", "the"},
+		{"Theatre Nights", "theatre nights"},
+		{"\xc3\x89lo\xc3\xafse et Marc", "eloise et marc"},
+		{"Cr\xc3\xa8me Br\xc3\xbbl\xc3\xa9e: \xc3\x87a Va?", "creme brulee ca va"},
+		{"Match Night 2026-27", "match night 2026 27"},
+		{"100% Heron", "100 heron"},
+		{"  ", ""},
+		{"", ""},
+	}
+	for _, tt := range tests {
+		if got := Fold(tt.in); got != tt.want {
+			t.Errorf("Fold(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
+
+func TestRenderRules(t *testing.T) {
+	p := testProfile(t, nil)
+	both := Parse(model.Release{RawTitle: "Harbour Lights S12E34 (Nov 29 2026) [1080p mp4 subs]", CategoryName: "Soaps", Type: "HD1080p"}, p)
+	oneOff := Parse(model.Release{RawTitle: "Cinder Hollow (1977) mkv", Type: "SD"}, p)
+	tests := []struct {
+		name   string
+		p      Parsed
+		form   model.FormSet
+		echo   string
+		want   string
+		wantOK bool
+	}{
+		{"echo name", both, model.FormStandard, "Harbour Lights (AU)", "Harbour.Lights.AU.S12E34.1080p.HDTV.h264-EXAMPLEGRP", true},
+		{"echo only punctuation", both, model.FormStandard, "!!!", "", false},
+		{"form not in set", oneOff, model.FormStandard, "", "", false},
+		{"two bits", both, model.FormStandard | model.FormDaily, "", "", false},
+		{"no bits", both, 0, "", "", false},
+		{"hostile echo", both, model.FormDaily, "Caf\xc3\xa9/\"x\"\x00 Ni\xc3\xb1o", "Cafe.x.Nino.2026.11.29.1080p.HDTV.h264-EXAMPLEGRP", true},
+	}
+	for _, tt := range tests {
+		got, ok := Render(tt.p, tt.form, tt.echo)
+		if got != tt.want || ok != tt.wantOK {
+			t.Errorf("%s: Render = %q, %v; want %q, %v", tt.name, got, ok, tt.want, tt.wantOK)
+		}
+	}
+}
+
+func TestPartAsEpisode(t *testing.T) {
+	r := model.Release{RawTitle: "Northern Skies - Part 2 (2026) [540p mp4]", Type: "SD"}
+	p := testProfile(t, func(s *config.Site) { s.PartAsEpisode = true })
+	got := Parse(r, p)
+	k := got.Keys()
+	if k.Forms != model.FormStandard || intStr(k.Season) != "1" || intStr(k.EpisodeFrom) != "2" || intStr(k.EpisodeTo) != "2" {
+		t.Fatalf("keys = %+v", k)
+	}
+	if s, ok := Render(got, model.FormStandard, ""); !ok || s != "Northern.Skies.S01E02.540p.HDTV.h264-EXAMPLEGRP" {
+		t.Errorf("Render = %q, %v", s, ok)
+	}
+}
+
+func TestProfileHash(t *testing.T) {
+	base := testProfile(t, nil)
+	if again := testProfile(t, nil); again.Hash != base.Hash {
+		t.Error("hash is not stable")
+	}
+	changes := map[string]func(*config.Site){
+		"group":   func(s *config.Site) { s.ReleaseGroup = "OTHER" },
+		"strip":   func(s *config.Site) { s.TitleStrip = []string{"^X"} },
+		"country": func(s *config.Site) { s.CountryTags = []string{"AU"} },
+		"part":    func(s *config.Site) { s.PartAsEpisode = true },
+		"flags":   func(s *config.Site) { s.FlagLabels = "trusted" },
+		"daily":   func(s *config.Site) { s.DailyCategories = []string{"News"} },
+	}
+	for name, mod := range changes {
+		if h := testProfile(t, mod).Hash; h == base.Hash {
+			t.Errorf("changing %s did not change the hash", name)
+		}
+	}
+	if _, err := ProfileFromConfig(config.Site{TitleStrip: []string{"("}}); err == nil {
+		t.Error("bad title_strip regexp accepted")
+	}
+}
+
+// TestCorpus parses a private TSV (id, type, category id, title) named by CORPUS. It reports how
+// many titles parse and lists the rest. It is skipped when CORPUS is not set.
+func TestCorpus(t *testing.T) {
+	path := os.Getenv("CORPUS")
+	if path == "" {
+		t.Skip("CORPUS not set")
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	p := testProfile(t, nil)
+	var total, parsed int
+	var failed []string
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		c := strings.Split(sc.Text(), "\t")
+		if len(c) < 4 {
+			continue
+		}
+		total++
+		got := Parse(model.Release{RawTitle: c[3], Type: c[1]}, p)
+		if got.OK {
+			parsed++
+			for _, f := range Ordered(got.Forms) {
+				if _, ok := Render(got, f, ""); !ok {
+					t.Errorf("%q: form %s does not render", c[3], FormName(f))
+				}
+			}
+		} else {
+			failed = append(failed, c[3])
+		}
+	}
+	t.Logf("corpus: %d of %d titles parse", parsed, total)
+	for _, s := range failed {
+		t.Logf("not parsed: %s", s)
+	}
+}
+
+func FuzzParse(f *testing.F) {
+	for _, row := range []string{
+		"Harbour Lights S12E34 (Nov 29 2026) [1080p mp4 subs]",
+		"Memory Masters - s08e21-25 (04-MAY-2026 - 08-MAY-2026) [576p mkv subs]",
+		"Reef Patrol - Series 2 (2023) [mp4] [CA] **REPACK--SEE NOTE**",
+		"Night Quiz [540p mp4]",
+		"PIN3 Wild Orchard (2014) [720p subs mp4]",
+		"S99999E99999-E0 (99 Sept 99999)",
+		"(((( [[[[ ** - - Part 9",
+	} {
+		f.Add(row, "Sport", "HD720p")
+	}
+	p := testProfile(f, nil)
+	f.Fuzz(func(t *testing.T, raw, cat, typ string) {
+		got := Parse(model.Release{RawTitle: raw, CategoryName: cat, Type: typ}, p)
+		k := got.Keys()
+		if got.Raw != raw {
+			t.Fatalf("Raw changed")
+		}
+		if !got.OK && k.Forms != 0 {
+			t.Fatalf("not ok but forms %b", k.Forms)
+		}
+		if got.OK && k.Forms == 0 {
+			t.Fatalf("ok but no forms")
+		}
+		for _, form := range Ordered(k.Forms) {
+			if _, ok := Render(got, form, ""); !ok {
+				t.Fatalf("form %s listed but does not render: %q", FormName(form), raw)
+			}
+		}
+		if k.NameFold != "" && (!strings.HasPrefix(k.NameFold, " ") || !strings.HasSuffix(k.NameFold, " ")) {
+			t.Fatalf("NameFold %q not padded", k.NameFold)
+		}
+		if k.AirDate != nil && !k.AirDate.Valid() {
+			t.Fatalf("invalid air date %v", k.AirDate)
+		}
+	})
+}
+
+func FuzzRender(f *testing.F) {
+	f.Add("Harbour Lights S12E34 (Nov 29 2026) [1080p mp4 subs]", "Harbour Lights (AU)", uint8(1))
+	f.Add("Cinder Hollow (1977) mkv", "", uint8(8))
+	f.Add("Reef Patrol - Series 2 (2023)", "\x00\xc3\xa9/..//", uint8(4))
+	p := testProfile(f, nil)
+	f.Fuzz(func(t *testing.T, raw, name string, form uint8) {
+		got := Parse(model.Release{RawTitle: raw, Type: "SD"}, p)
+		s, ok := Render(got, model.FormSet(form), name)
+		if !ok {
+			if s != "" {
+				t.Fatalf("not ok but %q", s)
+			}
+			return
+		}
+		if s == "" || strings.Contains(s, "..") || strings.HasPrefix(s, ".") || strings.HasPrefix(s, "-") {
+			t.Fatalf("badly formed %q", s)
+		}
+		for _, r := range s {
+			switch {
+			case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '-':
+			default:
+				t.Fatalf("Render produced %q in %q", r, s)
+			}
+		}
+	})
+}
