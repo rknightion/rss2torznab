@@ -24,6 +24,9 @@ Torznab queries from its own store. Prowlarr adds it as a Generic Torznab indexe
   catalogue, TVDB id searches. Matching is by whole words; catalogue matching is exact.
 - **Proxies downloads.** Grabs go through the cache, under the same request spacing, so the site key
   never leaves the host. Duplicate grabs share one request.
+- **Has a web interface.** Feed and request status, every stored release and the titles made from it,
+  a search that shows what a Torznab client would be given, the Sonarr catalogue, gaps, imports,
+  backups and settings. It is read-only apart from downloading a torrent.
 - **Imports history.** `rss2torznab import` loads JSONL or CSV files (see [docs/import-format.md](docs/import-format.md)).
   It never contacts the site.
 
@@ -39,6 +42,15 @@ It does not crawl list, detail or search pages, and it does not call a tracker A
    after start.
 4. Once `/health` shows a successful poll, add a Generic Torznab indexer in Prowlarr: URL
    `http://rss2torznab:8080`, API path `/api`, your API key.
+
+## Web interface
+
+Open the server's address in a browser (publish the port, or put it behind a reverse proxy; a path
+prefix the proxy strips is fine) and sign in with `api_key`. A session lasts 30 days in an HttpOnly
+cookie, survives a restart, and ends for everyone when `api_key` changes. Use HTTPS outside a trusted
+network: over plain HTTP the key is sent in the clear when you sign in. The interface reads the store
+and configuration. The only thing in it that can send a request to the site is **Download torrent**,
+which uses the same spacing and blocks as any other grab.
 
 ## Commands
 
@@ -57,7 +69,9 @@ See [docs/configuration.md](docs/configuration.md).
 
 ## Development
 
-`just test`, `just lint`, `just vuln`, `just build`, `just image`. See [AGENTS.md](AGENTS.md) for the rules.
+`just test`, `just lint`, `just vuln`, `just build`, `just image`. The web interface is in [web](web) and
+needs Node: `just web-check`, `just web-build`, `just web-dev`. A binary built with plain `go build` has
+no interface until `just web-build` has run. See [AGENTS.md](AGENTS.md) for the rules.
 
 ## Licence
 

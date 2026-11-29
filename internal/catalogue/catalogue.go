@@ -162,6 +162,14 @@ func (m *Matcher) TitlesFor(tvdbID int64) []string {
 	return slices.Clone(m.byID[tvdbID].titles)
 }
 
+// SeriesTitle returns the Sonarr title of a series, or "" for an unknown series.
+func (m *Matcher) SeriesTitle(tvdbID int64) string {
+	if m == nil || m.byID[tvdbID] == nil {
+		return ""
+	}
+	return m.byID[tvdbID].series.Title
+}
+
 // SeriesType returns "standard", "daily" or "anime", or "" for an unknown series.
 func (m *Matcher) SeriesType(tvdbID int64) string {
 	if m == nil || m.byID[tvdbID] == nil {

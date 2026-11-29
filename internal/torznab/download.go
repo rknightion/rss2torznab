@@ -93,6 +93,12 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	s.ServeTorrent(w, r, id)
+}
+
+// ServeTorrent answers with one torrent file, from the cache or through the tracker gate. It does no
+// authentication: the caller must have done it.
+func (s *Server) ServeTorrent(w http.ResponseWriter, r *http.Request, id int64) {
 	trace.SpanFromContext(r.Context()).SetAttributes(semconv.ReleaseIDKey.Int64(id))
 	hit, err := s.d.Releases.Get(r.Context(), id)
 	switch {
