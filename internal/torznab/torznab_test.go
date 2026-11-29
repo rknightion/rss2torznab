@@ -27,7 +27,7 @@ import (
 	"github.com/rknightion/rss2torznab/internal/tracker"
 )
 
-const apiKey = "0123456789abcdef0123456789abcdef-key"
+const apiKey = "PLACEHOLDERKEY"
 
 var (
 	now    = searchtest.Base.Add(24 * time.Hour)

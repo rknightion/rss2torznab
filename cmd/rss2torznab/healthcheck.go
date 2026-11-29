@@ -61,18 +61,30 @@ func healthcheck(args []string, getenv func(string) string, c *http.Client, stde
 	return 0
 }
 
-// healthURL builds the loopback URL for a listen address: only its port matters.
+// healthURL builds the probe URL for a listen address. An explicit bind host is kept, because a
+// server bound to one interface does not answer on loopback; only wildcard listeners (empty host,
+// 0.0.0.0, ::) are probed over loopback, in the matching address family.
 func healthURL(listen string) (string, error) {
-	port := listen
+	host, port := "127.0.0.1", listen
 	if strings.Contains(listen, ":") {
-		_, p, err := net.SplitHostPort(listen)
+		h, p, err := net.SplitHostPort(listen)
 		if err != nil {
 			return "", fmt.Errorf("invalid listen address %q", listen)
 		}
 		port = p
+		switch h {
+		case "", "0.0.0.0":
+		case "::":
+			host = "[::1]"
+		default:
+			host = h
+			if strings.Contains(h, ":") {
+				host = "[" + h + "]"
+			}
+		}
 	}
 	if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
 		return "", fmt.Errorf("invalid listen address %q", listen)
 	}
-	return "http://127.0.0.1:" + port + "/health", nil
+	return "http://" + host + ":" + port + "/health", nil
 }

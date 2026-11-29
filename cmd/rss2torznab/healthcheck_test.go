@@ -27,11 +27,14 @@ func noEnv(string) string { return "" }
 
 func TestHealthURL(t *testing.T) {
 	for in, want := range map[string]string{
-		":8080":        "http://127.0.0.1:8080/health",
-		"0.0.0.0:9000": "http://127.0.0.1:9000/health",
-		"127.0.0.1:81": "http://127.0.0.1:81/health",
-		"[::]:8181":    "http://127.0.0.1:8181/health",
-		"8080":         "http://127.0.0.1:8080/health",
+		":8080":           "http://127.0.0.1:8080/health",
+		"0.0.0.0:8080":    "http://127.0.0.1:8080/health",
+		"[::]:8080":       "http://[::1]:8080/health",
+		"127.0.0.1:9000":  "http://127.0.0.1:9000/health",
+		"[::1]:8080":      "http://[::1]:8080/health",
+		"10.1.2.3:8080":   "http://10.1.2.3:8080/health",
+		"app.internal:81": "http://app.internal:81/health",
+		"8080":            "http://127.0.0.1:8080/health",
 	} {
 		got, err := healthURL(in)
 		if err != nil || got != want {
