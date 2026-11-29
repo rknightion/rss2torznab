@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -267,6 +268,47 @@ func TestBackupIsOpenableCopy(t *testing.T) {
 	defer func() { _ = c.Close() }()
 	if n, _ := c.Count(ctx); n != 2 {
 		t.Fatalf("copy holds %d rows", n)
+	}
+}
+
+func TestEachFirstSeenSince(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	at := func(id int64, title string, seen time.Duration) model.Release {
+		r := rel(id, title)
+		r.FirstSeenAt = t0.Add(seen)
+		return r
+	}
+	rs := []model.Release{at(1, "Old S01E01", -48*time.Hour), at(2, "Edge S01E01", -24*time.Hour), at(4, "Same B S01E01", -time.Hour), at(3, "Same A S01E01", -time.Hour), at(5, "New S01E01", 0)}
+	if _, err := s.UpsertFeedItems(ctx, rs, keysFromTitle); err != nil {
+		t.Fatal(err)
+	}
+	var got []int64
+	err := s.EachFirstSeenSince(ctx, t0.Add(-24*time.Hour), func(h Hit) error {
+		got = append(got, h.Release.TorrentID)
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []int64{5, 4, 3, 2} // newest first seen first, then torrent id, both descending
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+
+	stop := errors.New("stop")
+	calls := 0
+	err = s.EachFirstSeenSince(ctx, t0.Add(-48*time.Hour), func(Hit) error {
+		calls++
+		return stop
+	})
+	if !errors.Is(err, stop) || calls != 1 {
+		t.Errorf("err = %v after %d calls, want the callback error after 1", err, calls)
 	}
 }
 

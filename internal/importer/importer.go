@@ -13,7 +13,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -562,25 +561,21 @@ func Export(ctx context.Context, st *store.Store, since time.Duration, now time.
 	if since <= 0 {
 		return 0, errors.New("export: the window must be above 0")
 	}
-	hits, err := st.Latest(ctx, store.Filter{IncludeGone: true}, math.MaxInt32)
-	if err != nil {
-		return 0, fmt.Errorf("export: %w", err)
-	}
-	cutoff := now.Add(-since)
 	bw := bufio.NewWriter(w)
 	n := 0
-	for _, h := range hits {
-		if h.Release.FirstSeenAt.Before(cutoff) {
-			continue
-		}
+	err := st.EachFirstSeenSince(ctx, now.Add(-since), func(h store.Hit) error {
 		cat := ""
 		if h.Release.CategoryID != nil {
 			cat = strconv.Itoa(*h.Release.CategoryID)
 		}
 		if _, err := fmt.Fprintf(bw, "%s\t%s\t%s\n", tsvClean.Replace(h.Release.RawTitle), cat, tsvClean.Replace(h.Release.Type)); err != nil {
-			return n, err
+			return err
 		}
 		n++
+		return nil
+	})
+	if err != nil {
+		return n, fmt.Errorf("export: %w", err)
 	}
 	return n, bw.Flush()
 }
