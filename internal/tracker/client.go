@@ -11,6 +11,7 @@ import (
 	neturl "net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -31,6 +32,9 @@ const (
 
 	DefaultPollTimeout  = 30 * time.Second
 	DefaultFetchTimeout = 20 * time.Second
+
+	// maxRefused is how many different downloads may be refused in a row before the gate backs off.
+	maxRefused = 3
 )
 
 // Options configure a Client.
@@ -55,11 +59,14 @@ type Client struct {
 	ua       string
 	poll     time.Duration
 	dl       time.Duration
+
+	mu      sync.Mutex
+	refused map[string]bool // URLs of the downloads refused since the last good one; in memory, never logged
 }
 
 // NewClient builds a Client. It sends no cookies and never follows a redirect.
 func NewClient(g *ratelimit.Gate, o Options) *Client {
-	c := &Client{gate: g, hc: o.HTTPClient, clk: o.Clock, ua: o.UserAgent, poll: o.PollTimeout, dl: o.FetchTimeout}
+	c := &Client{gate: g, hc: o.HTTPClient, clk: o.Clock, ua: o.UserAgent, poll: o.PollTimeout, dl: o.FetchTimeout, refused: map[string]bool{}}
 	m := otel.Meter("github.com/rknightion/rss2torznab/internal/tracker")
 	c.tracer = otel.Tracer("github.com/rknightion/rss2torznab/internal/tracker")
 	// Instrument creation only fails on an invalid name, which these are not.
@@ -145,11 +152,11 @@ func (c *Client) Do(ctx context.Context, p Purpose, url string, maxWait time.Dur
 		} else {
 			// The status line and headers arrived, so the status still counts.
 			resp.Class = c.classify(p, resp, false, accept)
-			c.applyGateEffect(ctx, resp)
+			c.applyGateEffect(ctx, p, url, resp)
 		}
 	} else {
 		resp.Class = c.classify(p, resp, truncated, accept)
-		c.applyGateEffect(ctx, resp)
+		c.applyGateEffect(ctx, p, url, resp)
 	}
 	took := time.Since(began)
 	class := semconv.TrackerReplyClassKey.String(resp.Class.String())
@@ -282,10 +289,16 @@ func (c *Client) classify(p Purpose, r Response, truncated bool, accept func([]b
 	case (s == 403 || s == 429 || s == 503) && isChallenge(r):
 		return ClassChallenge
 	case s == http.StatusUnauthorized:
+		if p == PurposeDownload {
+			return ClassRefused
+		}
 		return ClassAuthFailed
 	case s == http.StatusForbidden:
 		if fromCloudflare(r.Header) {
 			return ClassError // Cloudflare's own refusal without a challenge marker: back off, do not latch
+		}
+		if p == PurposeDownload {
+			return ClassRefused // one torrent may be withheld while the key is fine; only the feed proves a bad key
 		}
 		return ClassAuthFailed
 	case s == http.StatusNotFound || s == http.StatusGone:
@@ -326,9 +339,14 @@ func (c *Client) retryAfter(h http.Header) time.Duration {
 	return 0
 }
 
-func (c *Client) applyGateEffect(ctx context.Context, r Response) {
+func (c *Client) applyGateEffect(ctx context.Context, p Purpose, url string, r Response) {
 	switch r.Class {
 	case ClassOK:
+		if p == PurposeDownload {
+			c.mu.Lock()
+			clear(c.refused)
+			c.mu.Unlock()
+		}
 		c.gate.Success(ctx)
 	case ClassBlockPage, ClassChallenge, ClassError:
 		c.gate.Fail(ctx, r.Class.String())
@@ -337,6 +355,19 @@ func (c *Client) applyGateEffect(ctx context.Context, r Response) {
 	case ClassAuthFailed:
 		slog.Default().ErrorContext(ctx, "tracker rejected the credentials; all requests stop until the config changes", "status", r.Status)
 		c.gate.AuthFail(ctx)
+	case ClassRefused:
+		// Refusals of several different torrents are the site pushing back on downloads: back off as
+		// for a block page. A bad key is latched by the next poll.
+		c.mu.Lock()
+		c.refused[url] = true
+		many := len(c.refused) >= maxRefused
+		if many {
+			clear(c.refused)
+		}
+		c.mu.Unlock()
+		if many {
+			c.gate.Fail(ctx, r.Class.String())
+		}
 	case ClassGone, ClassTransient:
 		// no gate effect
 	}

@@ -22,7 +22,9 @@ const (
 	// pushbackRetry is the Retry-After for a site push-back that carried no time of its own. The next
 	// request meets the gate's block and gets the exact remaining time.
 	pushbackRetry = 30 * time.Minute
-	cacheMax      = 128
+	// refusedFor is how long a release the site refused is answered without asking the site again.
+	refusedFor = time.Hour
+	cacheMax   = 128
 )
 
 type cached struct {
@@ -43,10 +45,12 @@ type downloader struct {
 	group singleflight.Group
 	mu    sync.Mutex
 	cache map[int64]cached // validated torrent bytes, in memory only
+	// refused holds the releases the site refused, until the time each may be asked for again.
+	refused map[int64]time.Time
 }
 
 func newDownloader(s *Server) *downloader {
-	return &downloader{s: s, cache: map[int64]cached{}}
+	return &downloader{s: s, cache: map[int64]cached{}, refused: map[int64]time.Time{}}
 }
 
 func (d *downloader) cached(id int64) ([]byte, bool) {
@@ -58,6 +62,23 @@ func (d *downloader) cached(id int64) ([]byte, bool) {
 		return nil, false
 	}
 	return c.body, true
+}
+
+func (d *downloader) isRefused(id int64) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	until, ok := d.refused[id]
+	if ok && !d.s.cfg.Now().Before(until) {
+		delete(d.refused, id)
+		return false
+	}
+	return ok
+}
+
+func (d *downloader) refuse(id int64) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.refused[id] = d.s.cfg.Now().Add(refusedFor)
 }
 
 func (d *downloader) put(id int64, body []byte) {
@@ -155,6 +176,9 @@ func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
 	if body, ok := s.dl.cached(id); ok { // a flight that finished just before this one started
 		return outcome{status: http.StatusOK, body: body, metric: "cache"}
 	}
+	if s.dl.isRefused(id) {
+		return outcome{status: http.StatusNotFound, metric: "refused"}
+	}
 	ctx, cancel := context.WithTimeout(parent, fetchBudget)
 	defer cancel()
 	var hash string
@@ -201,6 +225,10 @@ func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
 			s.log.WarnContext(parent, "mark gone failed", "id", id, "err", err)
 		}
 		return outcome{status: http.StatusNotFound, metric: "gone"}
+	case tracker.ClassRefused:
+		// 404, so Sonarr drops this release instead of failing the whole indexer.
+		s.dl.refuse(id)
+		return outcome{status: http.StatusNotFound, metric: "refused"}
 	case tracker.ClassAuthFailed:
 		return outcome{status: http.StatusServiceUnavailable, metric: "auth_failed"}
 	case tracker.ClassRateLimited, tracker.ClassChallenge, tracker.ClassBlockPage:

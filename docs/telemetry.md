@@ -119,6 +119,7 @@ How a torrent download request ended.
 | `cache` | Served from the validated torrent cache. |
 | `not_found` | No such release in the store. |
 | `gone` | The release is marked gone, or the tracker said so. |
+| `refused` | The tracker refused this torrent, now or within the last hour. |
 | `blocked` | The gate is blocked. |
 | `wait_too_long` | The gate would wait longer than download.wait_max. |
 | `auth_failed` | The tracker refused the credentials. |
@@ -176,7 +177,7 @@ How one feed poll ended.
 | `store_error` | The reply could not be stored. |
 | `block_page` | A 200 the caller rejected, or a redirect. |
 | `challenge` | A Cloudflare challenge or block. |
-| `auth_failed` | A 401, a non-Cloudflare 403, or a feed 404 or 410. |
+| `auth_failed` | A feed 401, 404, 410 or non-Cloudflare 403. |
 | `gone` | A download 404 or 410. |
 | `rate_limited` | A 429. |
 | `transient` | A 5xx, timeout or connection error. |
@@ -250,7 +251,8 @@ How a tracker reply was classified.
 | `ok` | A good reply. |
 | `block_page` | A 200 the caller rejected, or a redirect. |
 | `challenge` | A Cloudflare challenge or block. |
-| `auth_failed` | A 401, a non-Cloudflare 403, or a feed 404 or 410. |
+| `auth_failed` | A feed 401, 404, 410 or non-Cloudflare 403. |
+| `refused` | A download 401 or non-Cloudflare 403. |
 | `gone` | A download 404 or 410. |
 | `rate_limited` | A 429. |
 | `error` | Another 4xx. |

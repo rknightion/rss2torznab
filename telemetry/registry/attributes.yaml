@@ -37,7 +37,7 @@ groups:
               stability: development
             - id: auth_failed
               value: "auth_failed"
-              brief: "A 401, a non-Cloudflare 403, or a feed 404 or 410."
+              brief: "A feed 401, 404, 410 or non-Cloudflare 403."
               stability: development
             - id: gone
               value: "gone"
@@ -112,7 +112,11 @@ groups:
               stability: development
             - id: auth_failed
               value: "auth_failed"
-              brief: "A 401, a non-Cloudflare 403, or a feed 404 or 410."
+              brief: "A feed 401, 404, 410 or non-Cloudflare 403."
+              stability: development
+            - id: refused
+              value: "refused"
+              brief: "A download 401 or non-Cloudflare 403."
               stability: development
             - id: gone
               value: "gone"
@@ -188,6 +192,10 @@ groups:
             - id: gone
               value: "gone"
               brief: "The release is marked gone, or the tracker said so."
+              stability: development
+            - id: refused
+              value: "refused"
+              brief: "The tracker refused this torrent, now or within the last hour."
               stability: development
             - id: blocked
               value: "blocked"
