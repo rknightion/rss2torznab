@@ -12,7 +12,7 @@ import (
 type Job struct {
 	ReleaseID int64
 	Infohash  string
-	Title     string // the served title; the display name, and the video's name
+	Title     string // the served title; the display name, and the video's name; empty to rename nothing
 	// Files is false when only the display name may change (a season pack).
 	Files bool
 }
@@ -33,7 +33,7 @@ func isVideo(p string) bool {
 // the folder must be the release's own because qBittorrent lets two torrents use one path. The video
 // takes the served title, and files named after it (subtitles) follow.
 func plan(files []string, j Job) []string {
-	if !j.Files {
+	if !j.Files || j.Title == "" {
 		return nil
 	}
 	video := -1

@@ -201,7 +201,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	}
 	var renamer torznab.Renamer // stays nil when off: a nil *qbit.Renamer would not compare equal to nil
 	if q := cfg.QBittorrent; q.URL != "" {
-		rn := qbit.NewRenamer(qbit.NewClient(qbit.Options{URL: q.URL, Username: q.Username, Password: q.Password}), q.Category, log, m.Rename)
+		rn := qbit.NewRenamer(qbit.NewClient(qbit.Options{URL: q.URL, Username: q.Username, Password: q.Password}), q.Category, q.KeepSeeding, log, m.Rename)
 		defer rn.Close()
 		renamer = rn
 	}

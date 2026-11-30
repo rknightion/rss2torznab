@@ -124,24 +124,26 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 // servedTitleRE is what a rendered title can be. A longer or odder one is served but not renamed.
 var servedTitleRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)
 
-// renameJob returns the callback that renames the grabbed torrent to the title its download URL carries,
-// or nil when there is nothing to rename.
+// renameJob returns the callback that hands the grabbed torrent to the renamer, or nil when there is
+// none. The title is the one the download URL carries; without a usable one the job renames nothing.
 func (s *Server) renameJob(r *http.Request, id int64) func(infohash string) {
+	if s.d.Renamer == nil {
+		return nil
+	}
 	name, form := r.URL.Query().Get("name"), r.URL.Query().Get("form")
-	if s.d.Renamer == nil || name == "" {
-		return nil
-	}
-	if !servedTitleRE.MatchString(name) {
+	job := qbit.Job{ReleaseID: id}
+	switch {
+	case name == "":
+	case !servedTitleRE.MatchString(name):
 		s.log.WarnContext(r.Context(), "served title cannot be used as a file name; not renaming", "id", id)
-		return nil
-	}
-	switch form {
-	case "standard", "daily", "umbrella", "pack":
-	default:
-		return nil
+	case form == "pack":
+		job.Title = name
+	case form == "standard" || form == "daily" || form == "umbrella":
+		job.Title, job.Files = name, true
 	}
 	return func(infohash string) {
-		s.d.Renamer.Watch(qbit.Job{ReleaseID: id, Infohash: infohash, Title: name, Files: form != "pack"})
+		job.Infohash = infohash
+		s.d.Renamer.Watch(job)
 	}
 }
 

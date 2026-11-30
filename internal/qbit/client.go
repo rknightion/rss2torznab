@@ -62,6 +62,17 @@ func NewClient(o Options) *Client {
 type Torrent struct {
 	Name     string `json:"name"`
 	Category string `json:"category"`
+	// The torrent's own share limits: -2 takes the global one, -1 is none.
+	RatioLimit    json.Number  `json:"ratio_limit"`
+	SeedingLimit  json.Number  `json:"seeding_time_limit"`
+	InactiveLimit *json.Number `json:"inactive_seeding_time_limit"` // nil before qBittorrent 4.6
+	LimitAction   string       `json:"share_limit_action"`
+	LimitsMode    string       `json:"share_limits_mode"`
+}
+
+// inactiveLimited reports whether the global inactive-seeding limit applies to the torrent.
+func (t Torrent) inactiveLimited() bool {
+	return t.InactiveLimit != nil && t.InactiveLimit.String() == "-2"
 }
 
 // Torrent returns the torrent with an infohash, or ok false when there is none.
@@ -108,6 +119,15 @@ func (c *Client) Rename(ctx context.Context, hash, name string) error {
 // RenameFile changes the path of one file of a torrent. qBittorrent applies it asynchronously.
 func (c *Client) RenameFile(ctx context.Context, hash, from, to string) error {
 	_, err := c.do(ctx, http.MethodPost, "torrents/renameFile", url.Values{"hash": {hash}, "oldPath": {from}, "newPath": {to}})
+	return err
+}
+
+// LiftInactiveLimit stops the global inactive-seeding limit applying to t, keeping its other limits.
+func (c *Client) LiftInactiveLimit(ctx context.Context, hash string, t Torrent) error {
+	_, err := c.do(ctx, http.MethodPost, "torrents/setShareLimits", url.Values{
+		"hashes": {hash}, "ratioLimit": {t.RatioLimit.String()}, "seedingTimeLimit": {t.SeedingLimit.String()},
+		"inactiveSeedingTimeLimit": {"-1"}, "shareLimitAction": {t.LimitAction}, "shareLimitsMode": {t.LimitsMode},
+	})
 	return err
 }
 

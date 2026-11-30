@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -52,6 +53,8 @@ type fakeQB struct {
 	category          string
 	name              string
 	files             []string
+	inactive          int            // its inactive-seeding limit; 0 is not reported
+	limits            url.Values     // the last limits set
 	lateBy            time.Duration  // how long a file rename takes to show
 	refuse            map[string]int // renameFile calls to answer 409, by new path
 	down              int            // renameFile calls to answer 500
@@ -97,9 +100,13 @@ func (f *fakeQB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch path {
 	case "torrents/info":
-		out := []map[string]string{}
+		out := []map[string]any{}
 		if f.present {
-			out = append(out, map[string]string{"name": f.name, "category": f.category})
+			t := map[string]any{"name": f.name, "category": f.category, "ratio_limit": 1.5, "seeding_time_limit": 10080, "share_limit_action": "Remove", "share_limits_mode": "Default"}
+			if f.inactive != 0 {
+				t["inactive_seeding_time_limit"] = f.inactive
+			}
+			out = append(out, t)
 		}
 		_ = json.NewEncoder(w).Encode(out)
 	case "torrents/files":
@@ -108,6 +115,9 @@ func (f *fakeQB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			out = append(out, map[string]string{"name": n})
 		}
 		_ = json.NewEncoder(w).Encode(out)
+	case "torrents/setShareLimits":
+		f.limits = r.PostForm
+		f.inactive = -1
 	case "torrents/rename":
 		f.name = r.FormValue("name")
 	case "torrents/renameFile":
@@ -137,7 +147,7 @@ type rig struct {
 	results chan string
 }
 
-func newRig(t *testing.T, f *fakeQB, pw string) rig {
+func newRig(t *testing.T, f *fakeQB, pw string, keep bool) rig {
 	t.Helper()
 	if f.refuse == nil {
 		f.refuse = map[string]int{}
@@ -149,7 +159,7 @@ func newRig(t *testing.T, f *fakeQB, pw string) rig {
 		o.Username, o.Password = "u", pw
 	}
 	res := make(chan string, 8)
-	r := NewRenamer(NewClient(o), "sonarr", slog.New(slog.DiscardHandler), func(s string) { res <- s })
+	r := NewRenamer(NewClient(o), "sonarr", keep, slog.New(slog.DiscardHandler), func(s string) { res <- s })
 	r.timing = timing{fast: 5 * time.Millisecond, slow: 10 * time.Millisecond, fastFor: time.Second, deadline: 500 * time.Millisecond, resend: 40 * time.Millisecond}
 	t.Cleanup(r.Close)
 	return rig{r, res}
@@ -184,7 +194,7 @@ func (f *fakeQB) check(t *testing.T, name string, files ...string) {
 
 func TestRenamesAndReadsBack(t *testing.T) {
 	f := newQB()
-	r := newRig(t, f, "")
+	r := newRig(t, f, "", false)
 	r.Watch(job())
 	r.wait(t, "renamed")
 	f.check(t, title, "r2t-7/"+title+".mkv", "r2t-7/"+title+".srt")
@@ -194,7 +204,7 @@ func TestRenamesAndReadsBack(t *testing.T) {
 
 func TestPackChangesOnlyTheDisplayName(t *testing.T) {
 	f := newQB()
-	r := newRig(t, f, "")
+	r := newRig(t, f, "", false)
 	j := job()
 	j.Files = false
 	r.Watch(j)
@@ -206,7 +216,7 @@ func TestTorrentAppearsLateAndFilesLater(t *testing.T) {
 	f := newQB()
 	files := f.files
 	f.present, f.files = false, nil
-	r := newRig(t, f, "")
+	r := newRig(t, f, "", false)
 	r.Watch(job())
 	time.Sleep(50 * time.Millisecond)
 	f.set(func() { f.present = true })
@@ -221,7 +231,7 @@ func TestTorrentAppearsLateAndFilesLater(t *testing.T) {
 func TestRefusedSubtitleIsRetried(t *testing.T) {
 	f := newQB()
 	f.refuse = map[string]int{"r2t-7/" + title + ".srt": 2}
-	r := newRig(t, f, "")
+	r := newRig(t, f, "", false)
 	r.Watch(job())
 	r.wait(t, "renamed")
 	f.check(t, title, "r2t-7/"+title+".mkv", "r2t-7/"+title+".srt")
@@ -231,7 +241,7 @@ func TestLateRenameIsNotResentAndNotFailed(t *testing.T) {
 	f := newQB()
 	f.files = []string{"a.mkv"}
 	f.lateBy = 30 * time.Millisecond
-	r := newRig(t, f, "")
+	r := newRig(t, f, "", false)
 	r.Watch(job())
 	r.wait(t, "renamed")
 	if f.fileCalls != 1 {
@@ -243,7 +253,7 @@ func TestRefusedForeverFailsAfterThreeSends(t *testing.T) {
 	f := newQB()
 	f.files = []string{"a.mkv"}
 	f.refuse = map[string]int{"r2t-7/" + title + ".mkv": 99}
-	r := newRig(t, f, "")
+	r := newRig(t, f, "", false)
 	r.Watch(job())
 	r.wait(t, "failed")
 	if f.fileCalls != maxSends {
@@ -254,7 +264,7 @@ func TestRefusedForeverFailsAfterThreeSends(t *testing.T) {
 func TestErrorsDoNotUseUpTheSends(t *testing.T) {
 	f := newQB()
 	f.down = 10
-	r := newRig(t, f, "")
+	r := newRig(t, f, "", false)
 	r.Watch(job())
 	r.wait(t, "renamed")
 }
@@ -262,7 +272,7 @@ func TestErrorsDoNotUseUpTheSends(t *testing.T) {
 func TestOtherCategoryIsNeverTouched(t *testing.T) {
 	f := newQB()
 	f.category = "films"
-	r := newRig(t, f, "")
+	r := newRig(t, f, "", false)
 	r.Watch(job())
 	r.wait(t, "absent")
 	f.check(t, "Programme", "P/a.mkv", "P/a.srt")
@@ -271,7 +281,7 @@ func TestOtherCategoryIsNeverTouched(t *testing.T) {
 func TestLaterJobReplacesEarlier(t *testing.T) {
 	f := newQB()
 	f.present = false
-	r := newRig(t, f, "")
+	r := newRig(t, f, "", false)
 	old := job()
 	old.Title = "Old.Title"
 	r.Watch(old)
@@ -290,7 +300,7 @@ func TestLaterJobReplacesEarlier(t *testing.T) {
 func TestCloseStopsWatches(t *testing.T) {
 	f := newQB()
 	f.present = false
-	r := newRig(t, f, "")
+	r := newRig(t, f, "", false)
 	r.Watch(job())
 	r.Close()
 	r.Watch(job())
@@ -305,7 +315,7 @@ func TestCloseStopsWatches(t *testing.T) {
 func TestSignsInAndAgainWhenTheSessionExpires(t *testing.T) {
 	f := newQB()
 	f.password = "pw"
-	r := newRig(t, f, "pw")
+	r := newRig(t, f, "pw", false)
 	r.Watch(job())
 	r.wait(t, "renamed")
 	f.set(func() { f.expire, f.name = true, "Programme" })
@@ -320,7 +330,7 @@ func TestSignsInAndAgainWhenTheSessionExpires(t *testing.T) {
 func TestWrongPasswordIsTriedOnce(t *testing.T) {
 	f := newQB()
 	f.password = "pw"
-	r := newRig(t, f, "wrong")
+	r := newRig(t, f, "wrong", false)
 	r.Watch(job())
 	other := job()
 	other.Infohash = strings.Repeat("a", 40)
@@ -355,11 +365,55 @@ func TestErrorsHideTheURL(t *testing.T) {
 func TestRepeatedJobKeepsItsPlan(t *testing.T) {
 	f := newQB()
 	f.refuse = map[string]int{"r2t-7/" + title + ".srt": 2}
-	r := newRig(t, f, "")
+	r := newRig(t, f, "", false)
 	r.Watch(job())
 	time.Sleep(30 * time.Millisecond)
 	f.check(t, title, "r2t-7/"+title+".mkv", "P/a.srt")
 	r.Watch(job())
 	r.wait(t, "renamed")
 	f.check(t, title, "r2t-7/"+title+".mkv", "r2t-7/"+title+".srt")
+}
+
+func TestKeepSeedingLiftsOnlyTheInactiveLimit(t *testing.T) {
+	f := newQB()
+	f.inactive = -2
+	r := newRig(t, f, "", true)
+	j := job()
+	j.Title = "" // a download that renames nothing is kept seeding too
+	r.Watch(j)
+	r.wait(t, "renamed")
+	f.check(t, "Programme", "P/a.mkv", "P/a.srt")
+	want := url.Values{"hashes": {hash}, "ratioLimit": {"1.5"}, "seedingTimeLimit": {"10080"}, "inactiveSeedingTimeLimit": {"-1"}, "shareLimitAction": {"Remove"}, "shareLimitsMode": {"Default"}}
+	if f.limits.Encode() != want.Encode() {
+		t.Fatalf("limits %v, want %v", f.limits, want)
+	}
+}
+
+func TestLimitsAreLeftAlone(t *testing.T) {
+	for name, c := range map[string]struct {
+		inactive int
+		keep     bool
+	}{"off": {-2, false}, "own limit": {30, true}, "none": {-1, true}, "not reported": {0, true}} {
+		f := newQB()
+		f.inactive = c.inactive
+		r := newRig(t, f, "", c.keep)
+		r.Watch(job())
+		r.wait(t, "renamed")
+		if f.limits != nil {
+			t.Errorf("%s: limits set to %v", name, f.limits)
+		}
+	}
+}
+
+func TestNothingToDoStartsNoWatch(t *testing.T) {
+	f := newQB()
+	r := newRig(t, f, "", false)
+	j := job()
+	j.Title = ""
+	r.Watch(j)
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.active) != 0 {
+		t.Fatal("a watch was started")
+	}
 }

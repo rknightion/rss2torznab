@@ -79,6 +79,7 @@ func settingsView(c *config.Config) []settingGroup {
 		settingGroup{"qBittorrent", []setting{
 			{"qbittorrent.url", safeURL(c.QBittorrent.URL)}, {"qbittorrent.username", secret(c.QBittorrent.Username)},
 			{"qbittorrent.password", secret(c.QBittorrent.Password)}, {"qbittorrent.category", c.QBittorrent.Category},
+			{"qbittorrent.keep_seeding", fmt.Sprint(c.QBittorrent.KeepSeeding)},
 		}},
 		settingGroup{"Telemetry", []setting{
 			{"otlp.endpoint", safeURL(c.OTLP.Endpoint)}, {"otlp.instance_id", secret(c.OTLP.InstanceID)}, {"otlp.token", secret(c.OTLP.Token)},

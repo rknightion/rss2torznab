@@ -119,6 +119,8 @@ type QBittorrent struct {
 	Username string `yaml:"username"`
 	Password string `yaml:"password" secret:"true"`
 	Category string `yaml:"category"` // only torrents in it are renamed
+	// KeepSeeding lifts the global inactive-seeding limit from grabbed torrents.
+	KeepSeeding bool `yaml:"keep_seeding"`
 }
 
 // OTLP holds the optional metrics exporter.

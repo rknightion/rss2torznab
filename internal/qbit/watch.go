@@ -24,11 +24,12 @@ var defaultTiming = timing{fast: 250 * time.Millisecond, slow: 2 * time.Second, 
 
 // Renamer watches for served torrents to appear in qBittorrent and renames them.
 type Renamer struct {
-	c        *Client
-	category string
-	log      *slog.Logger
-	count    func(result string)
-	timing   timing
+	c           *Client
+	category    string
+	keepSeeding bool
+	log         *slog.Logger
+	count       func(result string)
+	timing      timing
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -38,14 +39,16 @@ type Renamer struct {
 	active map[string]*watch
 }
 
-// NewRenamer builds a Renamer that touches only torrents in category. count receives each watch's
+// NewRenamer builds a Renamer that touches only torrents in category. keepSeeding also lifts the global
+// inactive-seeding limit from them, which would stop a torrent nobody is downloading long before the
+// seeding time its indexer asks for. count receives each watch's
 // result; it may be nil.
-func NewRenamer(c *Client, category string, log *slog.Logger, count func(string)) *Renamer {
+func NewRenamer(c *Client, category string, keepSeeding bool, log *slog.Logger, count func(string)) *Renamer {
 	if count == nil {
 		count = func(string) {}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Renamer{c: c, category: category, log: log, count: count, timing: defaultTiming, ctx: ctx, cancel: cancel, active: map[string]*watch{}}
+	return &Renamer{c: c, category: category, keepSeeding: keepSeeding, log: log, count: count, timing: defaultTiming, ctx: ctx, cancel: cancel, active: map[string]*watch{}}
 }
 
 // Watch starts renaming a torrent in the background. A different job for the same infohash
@@ -53,7 +56,7 @@ func NewRenamer(c *Client, category string, log *slog.Logger, count func(string)
 func (r *Renamer) Watch(j Job) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed {
+	if r.closed || j.Title == "" && !r.keepSeeding {
 		return
 	}
 	if old := r.active[j.Infohash]; old != nil {
@@ -93,8 +96,11 @@ type sent struct {
 	last time.Time
 }
 
-// displayName is the sends key of the display name; a file's key is its index.
-const displayName = -1
+// The sends keys of the display name and the share limits; a file's key is its index.
+const (
+	displayName = -1
+	shareLimits = -2
+)
 
 type watch struct {
 	r       *Renamer
@@ -174,7 +180,11 @@ func (w *watch) step(ctx context.Context) bool {
 		w.planned, w.targets = true, plan(files, w.job)
 	}
 	done := true
-	if t.Name != w.job.Title {
+	if w.r.keepSeeding && t.inactiveLimited() {
+		done = false
+		w.send(shareLimits, func() error { return c.LiftInactiveLimit(ctx, hash, t) })
+	}
+	if w.job.Title != "" && t.Name != w.job.Title {
 		done = false
 		w.send(displayName, func() error { return c.Rename(ctx, hash, w.job.Title) })
 	}
