@@ -587,6 +587,25 @@ func TestDownload(t *testing.T) {
 			t.Fatal("site contacted")
 		}
 	})
+	t.Run("a refused torrent is 404, is not asked for again at once and is not marked gone", func(t *testing.T) {
+		h := newHarness(t, false)
+		h.fetch.resp = tracker.Response{Status: 403, Class: tracker.ClassRefused}
+		for range 2 {
+			if rec := h.get(dl(2)); rec.Code != 404 {
+				t.Fatalf("%d, want 404", rec.Code)
+			}
+		}
+		if n := h.fetch.callCount(); n != 1 {
+			t.Fatalf("%d fetches, want 1", n)
+		}
+		if hit, err := h.st.Get(context.Background(), 2); err != nil || hit.Release.GoneAt != nil {
+			t.Fatalf("gone_at %v %v", hit.Release.GoneAt, err)
+		}
+		h.fetch.resp = tracker.Response{Status: 200, Class: tracker.ClassOK, Body: valid}
+		if rec := h.get(dl(1)); rec.Code != 200 {
+			t.Fatalf("another release: %d, want 200", rec.Code)
+		}
+	})
 	t.Run("a site 404 marks the release gone and returns 404", func(t *testing.T) {
 		h := newHarness(t, false)
 		h.fetch.resp = tracker.Response{Status: 404, Class: tracker.ClassGone}

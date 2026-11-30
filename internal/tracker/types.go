@@ -31,14 +31,15 @@ const (
 	ClassOK          Class = iota
 	ClassBlockPage         // 200 the caller rejected, or a 3xx
 	ClassChallenge         // Cloudflare challenge or block
-	ClassAuthFailed        // 401, a non-Cloudflare 403, or a feed 404/410
+	ClassAuthFailed        // feed 401, 404, 410 or non-Cloudflare 403
 	ClassGone              // download 404/410
 	ClassRateLimited       // 429
 	ClassError             // other 4xx
 	ClassTransient         // 5xx, timeout, connection error
+	ClassRefused           // download 401 or non-Cloudflare 403
 )
 
-var classNames = [...]string{"ok", "block_page", "challenge", "auth_failed", "gone", "rate_limited", "error", "transient"}
+var classNames = [...]string{"ok", "block_page", "challenge", "auth_failed", "gone", "rate_limited", "error", "transient", "refused"}
 
 func (c Class) String() string {
 	if int(c) < len(classNames) {

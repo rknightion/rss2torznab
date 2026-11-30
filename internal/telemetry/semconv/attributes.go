@@ -25,6 +25,8 @@ var (
 	DownloadResultNotFound = DownloadResultKey.String("not_found")
 	// DownloadResultGone is the value "gone": The release is marked gone, or the tracker said so.
 	DownloadResultGone = DownloadResultKey.String("gone")
+	// DownloadResultRefused is the value "refused": The tracker refused this torrent, now or within the last hour.
+	DownloadResultRefused = DownloadResultKey.String("refused")
 	// DownloadResultBlocked is the value "blocked": The gate is blocked.
 	DownloadResultBlocked = DownloadResultKey.String("blocked")
 	// DownloadResultWaitTooLong is the value "wait_too_long": The gate would wait longer than download.wait_max.
@@ -97,7 +99,7 @@ var (
 	PollResultBlockPage = PollResultKey.String("block_page")
 	// PollResultChallenge is the value "challenge": A Cloudflare challenge or block.
 	PollResultChallenge = PollResultKey.String("challenge")
-	// PollResultAuthFailed is the value "auth_failed": A 401, a non-Cloudflare 403, or a feed 404 or 410.
+	// PollResultAuthFailed is the value "auth_failed": A feed 401, 404, 410 or non-Cloudflare 403.
 	PollResultAuthFailed = PollResultKey.String("auth_failed")
 	// PollResultGone is the value "gone": A download 404 or 410.
 	PollResultGone = PollResultKey.String("gone")
@@ -175,8 +177,10 @@ var (
 	TrackerReplyClassBlockPage = TrackerReplyClassKey.String("block_page")
 	// TrackerReplyClassChallenge is the value "challenge": A Cloudflare challenge or block.
 	TrackerReplyClassChallenge = TrackerReplyClassKey.String("challenge")
-	// TrackerReplyClassAuthFailed is the value "auth_failed": A 401, a non-Cloudflare 403, or a feed 404 or 410.
+	// TrackerReplyClassAuthFailed is the value "auth_failed": A feed 401, 404, 410 or non-Cloudflare 403.
 	TrackerReplyClassAuthFailed = TrackerReplyClassKey.String("auth_failed")
+	// TrackerReplyClassRefused is the value "refused": A download 401 or non-Cloudflare 403.
+	TrackerReplyClassRefused = TrackerReplyClassKey.String("refused")
 	// TrackerReplyClassGone is the value "gone": A download 404 or 410.
 	TrackerReplyClassGone = TrackerReplyClassKey.String("gone")
 	// TrackerReplyClassRateLimited is the value "rate_limited": A 429.

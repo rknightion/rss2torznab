@@ -79,7 +79,9 @@ func TestClassificationAndGateEffects(t *testing.T) {
 		{name: "cloudflare 403 with no marker is another 4xx", purpose: tracker.PurposePoll, status: 403, header: map[string]string{"Server": "cloudflare"}, body: "denied", want: tracker.ClassError, blocked: 30 * time.Minute},
 		{name: "marker without cloudflare server header is auth failure", purpose: tracker.PurposePoll, status: 403, body: "cf-chl", want: tracker.ClassAuthFailed, wantLatched: true},
 		{name: "plain 403", purpose: tracker.PurposePoll, status: 403, want: tracker.ClassAuthFailed, wantLatched: true},
-		{name: "401", purpose: tracker.PurposeDownload, status: 401, want: tracker.ClassAuthFailed, wantLatched: true},
+		{name: "feed 401", purpose: tracker.PurposePoll, status: 401, want: tracker.ClassAuthFailed, wantLatched: true},
+		{name: "download 401 is refused", purpose: tracker.PurposeDownload, status: 401, want: tracker.ClassRefused},
+		{name: "download 403 is refused", purpose: tracker.PurposeDownload, status: 403, want: tracker.ClassRefused},
 		{name: "feed 404 is auth failed", purpose: tracker.PurposePoll, status: 404, want: tracker.ClassAuthFailed, wantLatched: true},
 		{name: "feed 410 is auth failed", purpose: tracker.PurposePoll, status: 410, want: tracker.ClassAuthFailed, wantLatched: true},
 		{name: "download 404 is gone", purpose: tracker.PurposeDownload, status: 404, want: tracker.ClassGone},
@@ -347,6 +349,41 @@ func TestOnlyAllowedPackagesImportNetHTTP(t *testing.T) {
 				t.Errorf("%s imports %s; only the tracker, torznab, catalogue, telemetry, webui and the command may", f[0], imp)
 			}
 		}
+	}
+}
+
+// A refused download never latches the gate: polling goes on. Several different refusals in a row
+// back the gate off; the same one repeated does not, and a good download starts the count again.
+func TestRefusedDownloads(t *testing.T) {
+	status := http.StatusForbidden
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(status)
+		_, _ = w.Write([]byte("<?xml"))
+	}))
+	defer srv.Close()
+	r := newRig(t, 0, time.Time{})
+	get := func(p tracker.Purpose, path string, code int, want tracker.Class) {
+		t.Helper()
+		status = code
+		resp, err := r.cl.Do(context.Background(), p, srv.URL+path, 0, acceptXML)
+		if err != nil || resp.Class != want {
+			t.Fatalf("%s: %s %v, want %s", path, resp.Class, err, want)
+		}
+	}
+	for range 5 {
+		get(tracker.PurposeDownload, "/a", 403, tracker.ClassRefused)
+	}
+	get(tracker.PurposePoll, "/feed", 200, tracker.ClassOK)
+	get(tracker.PurposeDownload, "/b", 401, tracker.ClassRefused)
+	get(tracker.PurposeDownload, "/good", 200, tracker.ClassOK)
+	get(tracker.PurposeDownload, "/c", 403, tracker.ClassRefused)
+	get(tracker.PurposeDownload, "/d", 403, tracker.ClassRefused)
+	if st := r.gate.State(); st.AuthFailed || st.BlockedUntil.After(t0) {
+		t.Fatalf("blocked too early: %+v", st)
+	}
+	get(tracker.PurposeDownload, "/e", 403, tracker.ClassRefused)
+	if st := r.gate.State(); st.AuthFailed || !st.BlockedUntil.Equal(t0.Add(30*time.Minute)) {
+		t.Fatalf("three different refusals: %+v, want a 30 minute block and no latch", st)
 	}
 }
 
