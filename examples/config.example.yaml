@@ -48,6 +48,13 @@ download:
 #   umbrella_series: []        # TVDB ids of umbrella series: episodes are separate programmes, or are
 #                              # numbered differently; releases are matched by air date and title
 
+# Optional: rename Sonarr's grabs in qBittorrent to the served title, so they import.
+# qbittorrent:
+#   url: "http://qbittorrent:8080"
+#   category: sonarr           # only torrents in this category are touched
+#   username: admin            # leave out when qBittorrent trusts this address
+#   # password: set RSS2TORZNAB_QBITTORRENT__PASSWORD
+
 # Optional: OpenTelemetry metrics and traces over OTLP/HTTP.
 # otlp:
 #   endpoint: "https://otlp.example.invalid/otlp"

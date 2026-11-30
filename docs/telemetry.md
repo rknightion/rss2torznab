@@ -25,6 +25,7 @@ underscores, and appends the unit to gauges and histograms in seconds or hours (
 | `rss2torznab.normalise.fallback` | counter | `{title}` |  | Titles served raw because the normaliser could not place them. |
 | `rss2torznab.polls` | counter | `{poll}` | `rss2torznab.feed.name`, `rss2torznab.poll.result` | Feed poll attempts by result. |
 | `rss2torznab.releases` | gauge | `{release}` |  | Releases in the store. |
+| `rss2torznab.renames` | counter | `{torrent}` | `rss2torznab.rename.result` | Grabbed torrents to rename in qBittorrent, by how that ended. |
 | `rss2torznab.torznab.queries` | counter | `{query}` | `rss2torznab.torznab.function`, `rss2torznab.torznab.result` | Torznab queries by function and result. |
 | `rss2torznab.tracker.request.duration` | histogram | `s` | `rss2torznab.tracker.purpose`, `rss2torznab.tracker.reply_class` | Time from sending a tracker request to reading its reply, excluding the gate wait. |
 | `rss2torznab.tracker.requests` | counter | `{request}` | `rss2torznab.tracker.purpose`, `rss2torznab.tracker.reply_class` | Requests sent to the tracker, by purpose and reply class. |
@@ -186,6 +187,17 @@ How one feed poll ended.
 
 The tracker torrent id of a release.
 Type `int`, for example `1234`.
+
+### `rss2torznab.rename.result`
+
+How renaming one grabbed torrent ended.
+
+| Value | Meaning |
+| --- | --- |
+| `renamed` | The torrent was renamed and read back. |
+| `unchanged` | The torrent already had the wanted names. |
+| `absent` | The torrent never appeared in the category, or qBittorrent could not be read. |
+| `failed` | The torrent appeared but could not be renamed. |
 
 ### `rss2torznab.search.items`
 

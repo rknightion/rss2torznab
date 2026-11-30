@@ -29,6 +29,7 @@ import (
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/normalise"
 	"github.com/rknightion/rss2torznab/internal/poller"
+	"github.com/rknightion/rss2torznab/internal/qbit"
 	"github.com/rknightion/rss2torznab/internal/ratelimit"
 	"github.com/rknightion/rss2torznab/internal/search"
 	"github.com/rknightion/rss2torznab/internal/store"
@@ -198,6 +199,12 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	if cat != nil {
 		hc.CatalogueRefreshedAt = func(context.Context) (time.Time, error) { return cat.RefreshedAt(), nil }
 	}
+	var renamer torznab.Renamer // stays nil when off: a nil *qbit.Renamer would not compare equal to nil
+	if q := cfg.QBittorrent; q.URL != "" {
+		rn := qbit.NewRenamer(qbit.NewClient(qbit.Options{URL: q.URL, Username: q.Username, Password: q.Password}), q.Category, log, m.Rename)
+		defer rn.Close()
+		renamer = rn
+	}
 	srv := torznab.New(torznab.Config{
 		APIKey:       cfg.APIKey,
 		PublicURL:    cfg.PublicURL,
@@ -208,7 +215,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		Now:          time.Now,
 		Metrics:      m,
 		Logger:       log,
-	}, torznab.Deps{Search: srch, Releases: st, Fetch: client, Source: ad, Health: hc})
+	}, torznab.Deps{Search: srch, Releases: st, Fetch: client, Source: ad, Health: hc, Renamer: renamer})
 
 	ui := webui.New(webui.Config{App: cfg, Profile: prof, Version: version, Commit: commit, BuildDate: buildDate, Logger: log},
 		webui.Deps{Store: st, Catalogue: cat, Search: srch, Gate: gate.State, Torrent: srv.ServeTorrent})
@@ -347,7 +354,7 @@ var (
 )
 
 type metrics struct {
-	queries, downloads, fallback, defaulted metric.Int64Counter
+	queries, downloads, renames, fallback, defaulted metric.Int64Counter
 }
 
 func newMetrics(st *store.Store, gate *ratelimit.Gate, cat *catalogue.Catalogue) *metrics {
@@ -356,6 +363,7 @@ func newMetrics(st *store.Store, gate *ratelimit.Gate, cat *catalogue.Catalogue)
 	// Instrument creation only fails on an invalid name, which these are not.
 	m.queries, _ = mt.Int64Counter(semconv.TorznabQueriesName, metric.WithUnit(semconv.TorznabQueriesUnit), metric.WithDescription(semconv.TorznabQueriesDescription))
 	m.downloads, _ = mt.Int64Counter(semconv.DownloadsName, metric.WithUnit(semconv.DownloadsUnit), metric.WithDescription(semconv.DownloadsDescription))
+	m.renames, _ = mt.Int64Counter(semconv.RenamesName, metric.WithUnit(semconv.RenamesUnit), metric.WithDescription(semconv.RenamesDescription))
 	m.fallback, _ = mt.Int64Counter(semconv.NormaliseFallbackName, metric.WithUnit(semconv.NormaliseFallbackUnit), metric.WithDescription(semconv.NormaliseFallbackDescription))
 	m.defaulted, _ = mt.Int64Counter(semconv.NormaliseDefaultedName, metric.WithUnit(semconv.NormaliseDefaultedUnit), metric.WithDescription(semconv.NormaliseDefaultedDescription))
 	releases, _ := mt.Int64ObservableGauge(semconv.ReleasesName, metric.WithUnit(semconv.ReleasesUnit), metric.WithDescription(semconv.ReleasesDescription))
@@ -380,6 +388,10 @@ func (m *metrics) Query(t, result string) {
 
 func (m *metrics) Download(result string) {
 	m.downloads.Add(context.Background(), 1, metric.WithAttributes(semconv.DownloadResultKey.String(result)))
+}
+
+func (m *metrics) Rename(result string) {
+	m.renames.Add(context.Background(), 1, metric.WithAttributes(semconv.RenameResultKey.String(result)))
 }
 
 type backuper interface {

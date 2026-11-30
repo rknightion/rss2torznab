@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strconv"
 	"sync"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/rknightion/rss2torznab/internal/qbit"
 	"github.com/rknightion/rss2torznab/internal/store"
 	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
 	"github.com/rknightion/rss2torznab/internal/tracker"
@@ -29,6 +31,7 @@ const (
 
 type cached struct {
 	body []byte
+	hash string
 	exp  time.Time
 }
 
@@ -37,6 +40,7 @@ type outcome struct {
 	status     int
 	retryAfter time.Duration
 	body       []byte
+	hash       string
 	metric     string
 }
 
@@ -53,15 +57,15 @@ func newDownloader(s *Server) *downloader {
 	return &downloader{s: s, cache: map[int64]cached{}, refused: map[int64]time.Time{}}
 }
 
-func (d *downloader) cached(id int64) ([]byte, bool) {
+func (d *downloader) cached(id int64) (cached, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	c, ok := d.cache[id]
 	if !ok || !d.s.cfg.Now().Before(c.exp) {
 		delete(d.cache, id)
-		return nil, false
+		return cached{}, false
 	}
-	return c.body, true
+	return c, true
 }
 
 func (d *downloader) isRefused(id int64) bool {
@@ -81,7 +85,7 @@ func (d *downloader) refuse(id int64) {
 	d.refused[id] = d.s.cfg.Now().Add(refusedFor)
 }
 
-func (d *downloader) put(id int64, body []byte) {
+func (d *downloader) put(id int64, body []byte, hash string) {
 	now := d.s.cfg.Now()
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -100,7 +104,7 @@ func (d *downloader) put(id int64, body []byte) {
 		}
 		delete(d.cache, oldest)
 	}
-	d.cache[id] = cached{body: body, exp: now.Add(d.s.cfg.CacheTTL)}
+	d.cache[id] = cached{body: body, hash: hash, exp: now.Add(d.s.cfg.CacheTTL)}
 }
 
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
@@ -114,12 +118,47 @@ func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	s.ServeTorrent(w, r, id)
+	s.serveTorrent(w, r, id, s.renameJob(r, id))
+}
+
+// servedTitleRE is what a rendered title can be. A longer or odder one is served but not renamed.
+var servedTitleRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$`)
+
+// renameJob returns the callback that renames the grabbed torrent to the title its download URL carries,
+// or nil when there is nothing to rename.
+func (s *Server) renameJob(r *http.Request, id int64) func(infohash string) {
+	name, form := r.URL.Query().Get("name"), r.URL.Query().Get("form")
+	if s.d.Renamer == nil || name == "" {
+		return nil
+	}
+	if !servedTitleRE.MatchString(name) {
+		s.log.WarnContext(r.Context(), "served title cannot be used as a file name; not renaming", "id", id)
+		return nil
+	}
+	switch form {
+	case "standard", "daily", "umbrella", "pack":
+	default:
+		return nil
+	}
+	return func(infohash string) {
+		s.d.Renamer.Watch(qbit.Job{ReleaseID: id, Infohash: infohash, Title: name, Files: form != "pack"})
+	}
 }
 
 // ServeTorrent answers with one torrent file, from the cache or through the tracker gate. It does no
 // authentication: the caller must have done it.
 func (s *Server) ServeTorrent(w http.ResponseWriter, r *http.Request, id int64) {
+	s.serveTorrent(w, r, id, nil)
+}
+
+// serveTorrent calls before, when it is set, with the infohash just before it answers with a torrent.
+func (s *Server) serveTorrent(w http.ResponseWriter, r *http.Request, id int64, before func(infohash string)) {
+	serve := func(body []byte, hash string) {
+		if before != nil {
+			before(hash)
+		}
+		writeTorrent(w, id, body)
+	}
 	trace.SpanFromContext(r.Context()).SetAttributes(semconv.ReleaseIDKey.Int64(id))
 	hit, err := s.d.Releases.Get(r.Context(), id)
 	switch {
@@ -136,9 +175,9 @@ func (s *Server) ServeTorrent(w http.ResponseWriter, r *http.Request, id int64) 
 		http.NotFound(w, r)
 		return
 	}
-	if body, ok := s.dl.cached(id); ok {
+	if c, ok := s.dl.cached(id); ok {
 		s.downloadMetric(r.Context(), "cache")
-		writeTorrent(w, id, body)
+		serve(c.body, c.hash)
 		return
 	}
 	// The fetch runs on a context that outlives this request, so a client that gives up (Prowlarr
@@ -153,7 +192,7 @@ func (s *Server) ServeTorrent(w http.ResponseWriter, r *http.Request, id int64) 
 		s.downloadMetric(r.Context(), o.metric)
 		switch o.status {
 		case http.StatusOK:
-			writeTorrent(w, id, o.body)
+			serve(o.body, o.hash)
 		case http.StatusTooManyRequests:
 			secs := max(1, int((o.retryAfter+time.Second-1)/time.Second))
 			w.Header().Set("Retry-After", strconv.Itoa(secs))
@@ -173,8 +212,8 @@ func writeTorrent(w http.ResponseWriter, id int64, body []byte) {
 
 // fetchTorrent fetches, validates and records one torrent through the tracker client.
 func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
-	if body, ok := s.dl.cached(id); ok { // a flight that finished just before this one started
-		return outcome{status: http.StatusOK, body: body, metric: "cache"}
+	if c, ok := s.dl.cached(id); ok { // a flight that finished just before this one started
+		return outcome{status: http.StatusOK, body: c.body, hash: c.hash, metric: "cache"}
 	}
 	if s.dl.isRefused(id) {
 		return outcome{status: http.StatusNotFound, metric: "refused"}
@@ -218,8 +257,8 @@ func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
 		if err := s.d.Releases.SetInfohash(ctx, id, hash); err != nil {
 			s.log.Warn("record infohash failed", "id", id, "err", err)
 		}
-		s.dl.put(id, resp.Body)
-		return outcome{status: http.StatusOK, body: resp.Body, metric: "ok"}
+		s.dl.put(id, resp.Body, hash)
+		return outcome{status: http.StatusOK, body: resp.Body, hash: hash, metric: "ok"}
 	case tracker.ClassGone:
 		if err := s.d.Releases.MarkGone(ctx, id, s.cfg.Now()); err != nil {
 			s.log.WarnContext(parent, "mark gone failed", "id", id, "err", err)
