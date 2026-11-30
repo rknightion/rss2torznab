@@ -114,6 +114,14 @@ func hitOf(name, air string, published time.Time, tvdb *int64) store.Hit {
 	return store.Hit{Release: model.Release{TorrentID: 1, RawTitle: name, PublishedAt: published, TVDBID: tvdb}, Keys: k}
 }
 
+// one is the single episode of a match.
+func one(eps []store.UmbrellaEpisode) (store.UmbrellaEpisode, bool) {
+	if len(eps) != 1 {
+		return store.UmbrellaEpisode{}, false
+	}
+	return eps[0], true
+}
+
 func TestMatcherUmbrella(t *testing.T) {
 	eps := []store.UmbrellaEpisode{
 		uep(ch5Docs, 2026, 62, "2026-11-28", "Raising the Royals: The Nannies Who Changed the Monarchy"),
@@ -167,7 +175,7 @@ func TestMatcherUmbrella(t *testing.T) {
 		{"an exact catalogue match for another series never matches", hitOf("Harbour Lights", "2026-01-05", pub, nil), 0},
 	}
 	for _, tt := range tests {
-		got, ok := m.MatchUmbrella(tt.hit)
+		got, ok := one(m.MatchUmbrella(tt.hit))
 		switch {
 		case tt.want == 0 && ok:
 			t.Errorf("%s: matched %+v", tt.name, got)
@@ -176,7 +184,7 @@ func TestMatcherUmbrella(t *testing.T) {
 		}
 	}
 	var nilM *Matcher
-	if _, ok := nilM.MatchUmbrella(tests[0].hit); ok {
+	if len(nilM.MatchUmbrella(tests[0].hit)) > 0 || nilM.IsStrand(tests[0].hit) {
 		t.Error("nil matcher matched")
 	}
 }
@@ -262,7 +270,7 @@ func TestRefreshLoadsUmbrellaEpisodes(t *testing.T) {
 		t.Fatalf("stored umbrella episodes %+v %v (episodes with no air date are skipped)", stored, err)
 	}
 	hit := hitOf("The Nannies Who Shaped the Monarchy", "2026-11-28", time.Time{}, nil)
-	if e, ok := c.Matcher().MatchUmbrella(hit); !ok || e.Episode != 62 {
+	if e, ok := one(c.Matcher().MatchUmbrella(hit)); !ok || e.Episode != 62 {
 		t.Fatalf("refreshed matcher: %+v %v", e, ok)
 	}
 	if id, ok := c.Matcher().UmbrellaByTitle("CH5"); !ok || id != ch5Docs {
@@ -274,7 +282,7 @@ func TestRefreshLoadsUmbrellaEpisodes(t *testing.T) {
 	if err := c.Refresh(ctx); err == nil || !strings.Contains(err.Error(), "500") {
 		t.Fatalf("refresh with failing episodes: %v", err)
 	}
-	if e, ok := c.Matcher().MatchUmbrella(hit); !ok || e.Episode != 62 {
+	if e, ok := one(c.Matcher().MatchUmbrella(hit)); !ok || e.Episode != 62 {
 		t.Fatalf("matcher lost the old set: %+v %v", e, ok)
 	}
 	if stored, _ := st.UmbrellaEpisodes(ctx); len(stored) != 1 {
@@ -286,7 +294,7 @@ func TestRefreshLoadsUmbrellaEpisodes(t *testing.T) {
 	if err := c2.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if e, ok := c2.Matcher().MatchUmbrella(hit); !ok || e.Episode != 62 {
+	if e, ok := one(c2.Matcher().MatchUmbrella(hit)); !ok || e.Episode != 62 {
 		t.Fatalf("loaded matcher: %+v %v", e, ok)
 	}
 	// Without the id configured the stored episodes are not used.
@@ -294,7 +302,7 @@ func TestRefreshLoadsUmbrellaEpisodes(t *testing.T) {
 	if err := c3.Load(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := c3.Matcher().MatchUmbrella(hit); ok {
+	if len(c3.Matcher().MatchUmbrella(hit)) > 0 {
 		t.Fatal("umbrella match with no umbrella series configured")
 	}
 }
@@ -320,9 +328,101 @@ func TestMatchUmbrellaKeepsTheCarriedUmbrellaID(t *testing.T) {
 		{"carries channel 5: only channel 5 episodes", &five, ch5Docs, 62},
 		{"carries channel 4: only channel 4 episodes", &four, ch4Docs, 5},
 	} {
-		got, ok := m.MatchUmbrella(hitOf("The Nannies Who Shaped the Monarchy", "2026-11-28", pub, tt.carried))
+		got, ok := one(m.MatchUmbrella(hitOf("The Nannies Who Shaped the Monarchy", "2026-11-28", pub, tt.carried)))
 		if !ok || got.TVDBID != tt.wantID || got.Episode != tt.wantEp {
 			t.Errorf("%s: got %+v, %v; want %d E%d", tt.name, got, ok, tt.wantID, tt.wantEp)
 		}
+	}
+}
+
+// Releases named after their strand are matched by air date and the rest of the name, whatever
+// numbers they carry.
+func TestMatchStrand(t *testing.T) {
+	const report, custody, spinOff = int64(6001), int64(6002), int64(6003)
+	m := NewUmbrellaMatcher(toStoreSeries([]sonarrSeries{
+		{ID: 1, TVDBID: report, Title: "Harbour Report"},
+		{ID: 2, TVDBID: custody, Title: "Night Custody"},
+		{ID: 3, TVDBID: spinOff, Title: "Night Custody Abroad"},
+	}), []int64{report, custody}, []store.UmbrellaEpisode{
+		uep(report, 2026, 6, "2026-02-16", "Framed for Arson?"),
+		uep(report, 2026, 8, "2026-09-24", "The Quarry Files Exposed"),
+		uep(custody, 0, 16, "2026-03-21", "The Canal Case (2)"),
+		uep(custody, 0, 15, "2026-03-20", "The Canal Case (1)"),
+		uep(custody, 0, 18, "2023-12-10", "The Prowler"),
+		uep(custody, 0, 23, "2024-09-09", "Remedy (1)"),
+		uep(custody, 0, 24, "2024-09-10", "Remedy (2)"),
+		uep(custody, 0, 30, "2025-05-01", "Morning (1)"),
+		uep(custody, 0, 31, "2025-05-01", "Morning (2)"),
+	})
+	mk := func(name, epTitle, air, raw string, pack bool) store.Hit {
+		h := hitOf(name, air, time.Date(2026, 2, 16, 22, 0, 0, 0, time.UTC), nil)
+		h.Keys.EpisodeTitleFold, h.Keys.IsPack = " "+normalise.Fold(epTitle)+" ", pack
+		if raw != "" {
+			h.Release.RawTitle = raw
+		}
+		return h
+	}
+	for _, tt := range []struct {
+		name         string
+		hit          store.Hit
+		season, want int // episode, 0 for none
+	}{
+		{"title after a dash", mk("Harbour Report", "Framed for Arson", "2026-02-16", "", false), 2026, 6},
+		{"title after a colon, so in the name", mk("Harbour Report: Framed for Arson?", "", "2026-02-16", "", false), 2026, 6},
+		{"dated a day late, title agrees", mk("Harbour Report", "Quarry Files Exposed", "2026-09-25", "", false), 2026, 8},
+		{"dated a day late, no title", mk("Harbour Report", "", "2026-09-25", "", false), 0, 0},
+		{"right date, another title", mk("Harbour Report", "Something Else Entirely", "2026-02-16", "", false), 0, 0},
+		{"no air date: published date and title", mk("Harbour Report: Framed for Arson", "", "", "", false), 2026, 6},
+		{"no air date and no title", mk("Harbour Report", "", "", "", false), 0, 0},
+		{"broadcaster's numbers, so only the date", mk("Night Custody", "", "2023-12-10", "Night Custody S11E01 (10 Dec 2023)", false), 0, 18},
+		{"part number in the raw title", mk("Night Custody The Canal Case", "", "2026-03-20", "Night Custody The Canal Case Part 1 (20 March 2026)", false), 0, 15},
+		{"part 2 dated a day early", mk("Night Custody The Canal Case", "", "2026-03-20", "Night Custody The Canal Case Part 2 (20 March 2026)", false), 0, 16},
+		{"1of2 and nothing else", mk("Night Custody Pt 1of2", "", "2024-09-09", "Night Custody Pt 1of2 (09 Sept 2024)", false), 0, 23},
+		{"pt1 joined on", mk("Night Custody: Remedy Pt2", "", "2024-09-10", "Night Custody: Remedy Pt2 (10 Sept 2024)", false), 0, 24},
+		{"two parts on one day", mk("Night Custody", "Morning Pt 2", "2025-05-01", "Night Custody - Morning Pt 2 (01 May 2025)", false), 0, 31},
+		{"two parts on one day and no part number: tie", mk("Night Custody", "Morning", "2025-05-01", "", false), 0, 0},
+		{"a pack", mk("Night Custody", "", "2023-12-10", "", true), 0, 0},
+		{"a longer catalogue title is another series", mk("Night Custody Abroad Special", "", "2023-12-10", "", false), 0, 0},
+	} {
+		got, ok := one(m.MatchUmbrella(tt.hit))
+		if ok != (tt.want != 0) || ok && (got.Season != tt.season || got.Episode != tt.want) {
+			t.Errorf("%s: %+v %v, want S%dE%d", tt.name, got, ok, tt.season, tt.want)
+		}
+	}
+	if !m.IsStrand(mk("Night Custody", "", "", "", true)) || m.IsStrand(mk("Night Custody Abroad", "", "", "", false)) || m.IsStrand(mk("Other Show", "", "", "", false)) {
+		t.Error("IsStrand is wrong")
+	}
+}
+
+func TestMatchUmbrellaByNameEdges(t *testing.T) {
+	m := NewUmbrellaMatcher(umbrellaSeries(), []int64{ch5Docs}, []store.UmbrellaEpisode{
+		uep(ch5Docs, 2026, 70, "2026-11-28", "Lighthouse: The World's Loneliest Job"),
+	})
+	base := hitOf("Lighthouse", "2026-11-28", time.Time{}, nil)
+	base.Keys.EpisodeTitleFold = " " + normalise.Fold("The World's Loneliest Job") + " "
+	if e, ok := one(m.MatchUmbrella(base)); !ok || e.Episode != 70 {
+		t.Errorf("subtitle after a dash: %+v %v", e, ok)
+	}
+	pack := base
+	pack.Keys.IsPack = true
+	old, year := hitOf("Lighthouse Loneliest Job", "", time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), nil), 1975
+	if _, ok := one(m.MatchUmbrella(old)); !ok {
+		t.Error("published on the air date: no match")
+	}
+	old.Keys.Year = &year
+	if len(m.MatchUmbrella(pack)) > 0 || len(m.MatchUmbrella(old)) > 0 {
+		t.Error("a pack or another year's programme matched")
+	}
+}
+
+// Two strands can list one programme; it is served as both.
+func TestMatchUmbrellaInTwoStrands(t *testing.T) {
+	m := NewUmbrellaMatcher(umbrellaSeries(), []int64{ch5Docs, ch4Docs}, []store.UmbrellaEpisode{
+		uep(ch5Docs, 2026, 70, "2026-11-28", "The Lighthouse Keepers"),
+		uep(ch4Docs, 2026, 8, "2026-11-28", "The Lighthouse Keepers"),
+	})
+	got := m.MatchUmbrella(hitOf("The Lighthouse Keepers", "2026-11-28", time.Time{}, nil))
+	if len(got) != 2 || got[0].TVDBID != ch4Docs || got[1].TVDBID != ch5Docs {
+		t.Fatalf("%+v", got)
 	}
 }

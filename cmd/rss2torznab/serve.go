@@ -335,9 +335,10 @@ func (a catalogueAdapter) UmbrellaEpisodes(id int64, season int) []store.Umbrell
 func (a catalogueAdapter) UmbrellaSpan() (model.Date, model.Date, bool) {
 	return a.c.Matcher().UmbrellaSpan()
 }
-func (a catalogueAdapter) MatchUmbrella(h store.Hit) (store.UmbrellaEpisode, bool) {
+func (a catalogueAdapter) MatchUmbrella(h store.Hit) []store.UmbrellaEpisode {
 	return a.c.Matcher().MatchUmbrella(h)
 }
+func (a catalogueAdapter) IsStrand(h store.Hit) bool { return a.c.Matcher().IsStrand(h) }
 
 // Compile-time checks that the service serves umbrella series.
 var (

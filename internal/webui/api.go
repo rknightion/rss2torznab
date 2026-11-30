@@ -294,7 +294,8 @@ func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.d.Catalogue != nil {
 		m := s.d.Catalogue.Matcher()
-		if e, ok := m.MatchUmbrella(h); ok {
+		if eps := m.MatchUmbrella(h); len(eps) > 0 {
+			e := eps[0]
 			name, _ := m.UmbrellaName(e.TVDBID)
 			out["umbrella"] = umbrellaView{name, e.TVDBID, e.Season, e.Episode, e.Title}
 		}
