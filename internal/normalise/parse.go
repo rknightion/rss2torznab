@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 2
+const Version = 3
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search) and the profile fields are set, and the caller serves Raw.
