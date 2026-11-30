@@ -350,3 +350,16 @@ func TestErrorsHideTheURL(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The same download again, while its subtitle is still to move, keeps the targets already worked out.
+func TestRepeatedJobKeepsItsPlan(t *testing.T) {
+	f := newQB()
+	f.refuse = map[string]int{"r2t-7/" + title + ".srt": 2}
+	r := newRig(t, f, "")
+	r.Watch(job())
+	time.Sleep(30 * time.Millisecond)
+	f.check(t, title, "r2t-7/"+title+".mkv", "P/a.srt")
+	r.Watch(job())
+	r.wait(t, "renamed")
+	f.check(t, title, "r2t-7/"+title+".mkv", "r2t-7/"+title+".srt")
+}

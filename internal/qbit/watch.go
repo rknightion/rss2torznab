@@ -48,8 +48,8 @@ func NewRenamer(c *Client, category string, log *slog.Logger, count func(string)
 	return &Renamer{c: c, category: category, log: log, count: count, timing: defaultTiming, ctx: ctx, cancel: cancel, active: map[string]*watch{}}
 }
 
-// Watch starts renaming a torrent in the background. A later job for the same infohash replaces an
-// earlier one. It does nothing after Close.
+// Watch starts renaming a torrent in the background. A different job for the same infohash
+// replaces an earlier one; the same job again changes nothing. It does nothing after Close.
 func (r *Renamer) Watch(j Job) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -57,6 +57,9 @@ func (r *Renamer) Watch(j Job) {
 		return
 	}
 	if old := r.active[j.Infohash]; old != nil {
+		if old.job == j {
+			return // a repeated download; a new watch would plan from half-renamed paths
+		}
 		old.cancel()
 	}
 	ctx, cancel := context.WithTimeout(r.ctx, r.timing.deadline)
