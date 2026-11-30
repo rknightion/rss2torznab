@@ -153,6 +153,45 @@ func TestUmbrellaRSS(t *testing.T) {
 	}
 }
 
+// An episode with scene numbers is served and found under them alone: Sonarr searches by them, refuses a
+// result numbered otherwise, and reads a title's number as a scene number first.
+func TestUmbrellaUsesSceneNumbers(t *testing.T) {
+	const custody = int64(88)
+	ep0 := func(season, episode, sceneSeason, sceneEpisode, day int, title string) store.UmbrellaEpisode {
+		return store.UmbrellaEpisode{TVDBID: custody, Season: season, Episode: episode, SceneSeason: sceneSeason, SceneEpisode: sceneEpisode,
+			AirDate: model.Date{Year: 2023, Month: 12, Day: day}, Title: title}
+	}
+	m := catalogue.NewUmbrellaMatcher(
+		[]store.Series{{TVDBID: custody, Title: "Night Custody", SeriesType: "standard", TitlesFold: []string{" night custody "}}},
+		[]int64{custody},
+		[]store.UmbrellaEpisode{ep0(0, 18, 16, 2, 10, "The Prowler"), ep0(16, 2, 19, 1, 20, "Another Night"), ep0(0, 43, 0, 0, 28, "No Scene Number")})
+	s := newSearcher(t, searchtest.Live{M: func() *catalogue.Matcher { return m }}, search.Options{},
+		searchtest.Spec{ID: 1, Name: "night custody", Air: "2023-12-10", Forms: daily},
+		searchtest.Spec{ID: 2, Name: "night custody", Air: "2023-12-20", Forms: daily},
+		searchtest.Spec{ID: 3, Name: "night custody", Air: "2023-12-28", Forms: daily})
+	const tail = ".1080p.HDTV.h264-GRP"
+	for _, r := range []struct {
+		name string
+		p    search.Params
+		want []string
+	}{
+		{"scene number", search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(16), Ep: ep(t, "2")}, []string{"Night.Custody.S16E02" + tail}},
+		{"scene season", search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(19)}, []string{"Night.Custody.S19E01" + tail}},
+		{"no scene number", search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(0)}, []string{"Night.Custody.S00E43" + tail}},
+		{"rss", search.Params{T: "tvsearch"}, []string{"Night.Custody.S00E43" + tail, "Night.Custody.S19E01" + tail, "Night.Custody.S16E02" + tail}},
+	} {
+		res := do(t, s, r.p)
+		if got := titles(res); !slices.Equal(got, r.want) {
+			t.Errorf("%s: %v, want %v", r.name, got, r.want)
+		}
+		for _, it := range res.Items {
+			if it.Umbrella.Title == "The Prowler" && it.GUID() != "rss2torznab-1-umbrella-88-S00E18" {
+				t.Errorf("%s: guid %s", r.name, it.GUID())
+			}
+		}
+	}
+}
+
 // A release named after an umbrella series is served only as the episode it matches: its own numbers
 // are the broadcaster's, and Sonarr would read them as another episode.
 func TestStrandIsServedOnlyAsItsEpisode(t *testing.T) {

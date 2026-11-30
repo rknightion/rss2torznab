@@ -247,7 +247,8 @@ func TestRefreshLoadsUmbrellaEpisodes(t *testing.T) {
 			{"id": 9, "tvdbId": plainSer, "title": "Harbour Lights", "seriesType": "standard"},
 		}),
 		episodes: map[string][]byte{"7": mustJSON(t, []map[string]any{
-			{"seriesId": 7, "seasonNumber": 2026, "episodeNumber": 62, "title": "Raising the Royals: The Nannies Who Changed the Monarchy", "airDate": "2026-11-28", "airDateUtc": "2026-11-28T21:00:00Z"},
+			{"seriesId": 7, "seasonNumber": 2026, "episodeNumber": 62, "title": "Raising the Royals: The Nannies Who Changed the Monarchy", "airDate": "2026-11-28", "airDateUtc": "2026-11-28T21:00:00Z", "sceneSeasonNumber": 12, "sceneEpisodeNumber": 3},
+			{"seriesId": 7, "seasonNumber": 2026, "episodeNumber": 65, "title": "No Scene Numbers", "airDate": "2026-10-01"},
 			{"seriesId": 7, "seasonNumber": 2026, "episodeNumber": 63, "title": "Not Yet Scheduled"},
 			{"seriesId": 7, "seasonNumber": 2026, "episodeNumber": 64, "title": "Blank Date", "airDate": ""},
 		})},
@@ -266,7 +267,9 @@ func TestRefreshLoadsUmbrellaEpisodes(t *testing.T) {
 		t.Errorf("%d unexpected requests", n)
 	}
 	stored, err := st.UmbrellaEpisodes(ctx)
-	if err != nil || len(stored) != 1 || stored[0] != uep(ch5Docs, 2026, 62, "2026-11-28", "Raising the Royals: The Nannies Who Changed the Monarchy") {
+	scened := uep(ch5Docs, 2026, 62, "2026-11-28", "Raising the Royals: The Nannies Who Changed the Monarchy")
+	scened.SceneSeason, scened.SceneEpisode = 12, 3
+	if err != nil || len(stored) != 2 || stored[0] != scened || stored[1] != uep(ch5Docs, 2026, 65, "2026-10-01", "No Scene Numbers") {
 		t.Fatalf("stored umbrella episodes %+v %v (episodes with no air date are skipped)", stored, err)
 	}
 	hit := hitOf("The Nannies Who Shaped the Monarchy", "2026-11-28", time.Time{}, nil)
@@ -285,7 +288,7 @@ func TestRefreshLoadsUmbrellaEpisodes(t *testing.T) {
 	if e, ok := one(c.Matcher().MatchUmbrella(hit)); !ok || e.Episode != 62 {
 		t.Fatalf("matcher lost the old set: %+v %v", e, ok)
 	}
-	if stored, _ := st.UmbrellaEpisodes(ctx); len(stored) != 1 {
+	if stored, _ := st.UmbrellaEpisodes(ctx); len(stored) != 2 {
 		t.Fatalf("store lost the old set: %+v", stored)
 	}
 
