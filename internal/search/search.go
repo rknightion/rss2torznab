@@ -299,12 +299,20 @@ func (s *Searcher) Do(ctx context.Context, p Params) (Result, error) {
 	}
 	var items []Item
 	if pl.shape == shapeRSS {
-		hits, err := s.st.Latest(ctx, filter, offset+limit)
-		if err != nil {
-			return res, err
+		// A release can emit no item (a strand's own pack), so read on until the page is full.
+		var hits []store.Hit
+		n := offset + limit
+		for ; ; n *= 2 {
+			var err error
+			if hits, err = s.st.Latest(ctx, filter, n); err != nil {
+				return res, err
+			}
+			items = s.expand(hits, pl)
+			if len(items) >= offset+limit || len(hits) < n {
+				break
+			}
 		}
-		items = s.expand(hits, pl)
-		if len(hits) < offset+limit {
+		if len(hits) < n {
 			// The whole filtered store was read, so the count is exact.
 			res.Total = len(items)
 		} else {

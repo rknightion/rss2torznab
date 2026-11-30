@@ -175,6 +175,7 @@ func TestStrandIsServedOnlyAsItsEpisode(t *testing.T) {
 		{"the broadcaster's number", search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(11), Ep: ep(t, "1")}, []string{"1:umbrella"}},
 		{"the broadcaster's pack", search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(9)}, nil},
 		{"rss", search.Params{T: "tvsearch"}, []string{"3:daily", "1:umbrella"}},
+		{"rss page behind a suppressed pack", search.Params{T: "tvsearch", Offset: 1, Limit: 1}, []string{"1:umbrella"}},
 	} {
 		if got := brief(do(t, s, r.p)); !slices.Equal(got, r.want) {
 			t.Errorf("%s: %v, want %v", r.name, got, r.want)
