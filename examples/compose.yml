@@ -12,6 +12,8 @@ services:
     volumes:
       - ./data:/data
       - ./config:/config:ro   # config.yaml
+    # ports:
+    #   - "8080:8080"         # web interface; use HTTPS outside a trusted network
     networks: [arr]
 networks:
   arr:

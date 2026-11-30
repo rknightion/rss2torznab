@@ -45,9 +45,9 @@ It does not crawl list, detail or search pages, and it does not call a tracker A
 
 ## Web interface
 
-Open the server's address in a browser (publish the port, or put it behind a reverse proxy; a path
-prefix the proxy strips is fine) and sign in with `api_key`. A session lasts 30 days in an HttpOnly
-cookie, survives a restart, and ends for everyone when `api_key` changes. Use HTTPS outside a trusted
+Open the server's address in a browser (uncomment `ports` in the compose file, or put it behind a
+reverse proxy; a path prefix the proxy strips is fine) and sign in with `api_key`. A session lasts
+30 days in an HttpOnly cookie, survives a restart, and ends for everyone when `api_key` changes. Use HTTPS outside a trusted
 network: over plain HTTP the key is sent in the clear when you sign in. The interface reads the store
 and configuration. The only thing in it that can send a request to the site is **Download torrent**,
 which uses the same spacing and blocks as any other grab.
