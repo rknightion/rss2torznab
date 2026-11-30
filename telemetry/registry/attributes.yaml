@@ -179,11 +179,11 @@ groups:
           members:
             - id: renamed
               value: "renamed"
-              brief: "The torrent was renamed and read back."
+              brief: "The torrent was changed as wanted and read back."
               stability: development
             - id: unchanged
               value: "unchanged"
-              brief: "The torrent already had the wanted names."
+              brief: "The torrent already was as wanted."
               stability: development
             - id: absent
               value: "absent"
@@ -191,7 +191,7 @@ groups:
               stability: development
             - id: failed
               value: "failed"
-              brief: "The torrent appeared but could not be renamed."
+              brief: "The torrent appeared but could not be changed."
               stability: development
         stability: development
         brief: "How renaming one grabbed torrent ended."

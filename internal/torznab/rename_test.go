@@ -100,6 +100,12 @@ func TestDownloadStartsARename(t *testing.T) {
 		}
 	}
 	// The web interface's downloads are not Sonarr's grabs.
+	for _, j := range rn.jobs {
+		if j != (qbit.Job{ReleaseID: 2, Infohash: hash40}) {
+			t.Errorf("job renames without a usable title: %+v", j)
+		}
+	}
+	rn.jobs = nil
 	rec := httptest.NewRecorder()
 	srv.ServeTorrent(rec, httptest.NewRequest(http.MethodGet, "/x?form=umbrella&name=A", nil), 2)
 	if rec.Code != 200 {

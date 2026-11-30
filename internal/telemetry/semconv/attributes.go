@@ -117,13 +117,13 @@ const RenameResultKey = attribute.Key("rss2torznab.rename.result")
 
 // Values of rss2torznab.rename.result.
 var (
-	// RenameResultRenamed is the value "renamed": The torrent was renamed and read back.
+	// RenameResultRenamed is the value "renamed": The torrent was changed as wanted and read back.
 	RenameResultRenamed = RenameResultKey.String("renamed")
-	// RenameResultUnchanged is the value "unchanged": The torrent already had the wanted names.
+	// RenameResultUnchanged is the value "unchanged": The torrent already was as wanted.
 	RenameResultUnchanged = RenameResultKey.String("unchanged")
 	// RenameResultAbsent is the value "absent": The torrent never appeared in the category, or qBittorrent could not be read.
 	RenameResultAbsent = RenameResultKey.String("absent")
-	// RenameResultFailed is the value "failed": The torrent appeared but could not be renamed.
+	// RenameResultFailed is the value "failed": The torrent appeared but could not be changed.
 	RenameResultFailed = RenameResultKey.String("failed")
 )
 

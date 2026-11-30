@@ -17,8 +17,8 @@ answers Torznab queries from the store. It is the only thing that sends requests
 - **No code sends a request to a tracker except `internal/tracker`.** Every tracker request goes
   through its gate (minimum gap, persisted block-until, backoff). Never add a crawler, a detail-page
   fetch or an API call to a tracker.
-- `internal/qbit` calls the configured qBittorrent and nothing else, only to read and rename torrents in
-  the configured category. It never adds, stops, moves between categories or deletes one.
+- `internal/qbit` calls the configured qBittorrent and nothing else, only to read torrents in the
+  configured category, rename them and, when configured, lift their inactive-seeding limit. It never adds, stops, moves between categories or deletes one.
 - The request-rate floors (feed interval at least 30 minutes, request gap at least 2 seconds) are
   enforced in code and must stay enforced.
 - Site-specific values (category map, title rules, release group) live in the deployment's config

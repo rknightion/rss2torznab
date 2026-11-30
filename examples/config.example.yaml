@@ -52,6 +52,7 @@ download:
 # qbittorrent:
 #   url: "http://qbittorrent:8080"
 #   category: sonarr           # only torrents in this category are touched
+#   keep_seeding: false        # true: the global inactive-seeding limit does not stop these torrents
 #   username: admin            # leave out when qBittorrent trusts this address
 #   # password: set RSS2TORZNAB_QBITTORRENT__PASSWORD
 

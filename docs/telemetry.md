@@ -194,10 +194,10 @@ How renaming one grabbed torrent ended.
 
 | Value | Meaning |
 | --- | --- |
-| `renamed` | The torrent was renamed and read back. |
-| `unchanged` | The torrent already had the wanted names. |
+| `renamed` | The torrent was changed as wanted and read back. |
+| `unchanged` | The torrent already was as wanted. |
 | `absent` | The torrent never appeared in the category, or qBittorrent could not be read. |
-| `failed` | The torrent appeared but could not be renamed. |
+| `failed` | The torrent appeared but could not be changed. |
 
 ### `rss2torznab.search.items`
 

@@ -40,6 +40,7 @@ A value below a floor stops start-up with an error naming the key.
 | `qbittorrent.url` | off | renames each torrent Sonarr grabs, in qBittorrent, to the title it was served under, so Sonarr imports it as the episode it chose. The display name changes for every rendered title except a one-off. In a torrent with exactly one video, that file takes the title too and every file moves into `r2t-<release id>/`; a season pack's files are left alone. The infohash and seeding are unaffected. The grab must reach qBittorrent within 10 minutes; a restart in between loses the rename | |
 | `qbittorrent.username`, `qbittorrent.password` | none | set both, or neither when qBittorrent trusts this address | password |
 | `qbittorrent.category` | | required with `qbittorrent.url`: the category Sonarr uses. Torrents outside it are never touched | |
+| `qbittorrent.keep_seeding` | `false` | also lift qBittorrent's global inactive-seeding limit from each grab, renamed or not, so it seeds for the time its indexer sets in Prowlarr. Its other limits are kept | |
 | `otlp.endpoint` | off | OTLP/HTTP base URL; `/v1/metrics` and `/v1/traces` are appended | |
 | `otlp.instance_id`, `otlp.token` | | basic auth; set both or neither | token |
 | `backup.keep` | `7` | daily `VACUUM INTO` snapshots kept | |
