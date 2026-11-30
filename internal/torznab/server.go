@@ -15,6 +15,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/rknightion/rss2torznab/internal/health"
+	"github.com/rknightion/rss2torznab/internal/qbit"
 	"github.com/rknightion/rss2torznab/internal/search"
 	"github.com/rknightion/rss2torznab/internal/store"
 	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
@@ -52,6 +53,11 @@ type Metrics interface {
 	Download(result string)
 }
 
+// Renamer renames a served torrent in the download client.
+type Renamer interface {
+	Watch(j qbit.Job)
+}
+
 // Config is the server's settings.
 type Config struct {
 	APIKey       string
@@ -73,6 +79,7 @@ type Deps struct {
 	Fetch    Fetcher
 	Source   TorrentSource
 	Health   *health.Checker
+	Renamer  Renamer // nil: no renaming
 }
 
 // Server is the HTTP handler set.

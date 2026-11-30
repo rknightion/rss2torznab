@@ -336,6 +336,8 @@ func TestOnlyAllowedPackagesImportNetHTTP(t *testing.T) {
 	allowed := map[string]bool{
 		mod + "internal/tracker": true, mod + "internal/torznab": true, mod + "internal/catalogue": true,
 		mod + "internal/telemetry": true, mod + "cmd/rss2torznab": true,
+		// Calls the configured qBittorrent and nothing else: it follows no redirect.
+		mod + "internal/qbit": true,
 		// Serves only: TestInterfaceOnlyServesHTTP in the package refuses every client-side name.
 		mod + "internal/webui": true,
 	}
@@ -346,7 +348,7 @@ func TestOnlyAllowedPackagesImportNetHTTP(t *testing.T) {
 		}
 		for _, imp := range f[1:] {
 			if imp == "net/http" || strings.HasPrefix(imp, "net/http/") {
-				t.Errorf("%s imports %s; only the tracker, torznab, catalogue, telemetry, webui and the command may", f[0], imp)
+				t.Errorf("%s imports %s; only the tracker, torznab, catalogue, qbit, telemetry, webui and the command may", f[0], imp)
 			}
 		}
 	}

@@ -21,6 +21,16 @@ groups:
     attributes:
       - ref: rss2torznab.download.result
         requirement_level: required
+  - id: metric.rss2torznab.renames
+    type: metric
+    metric_name: rss2torznab.renames
+    stability: development
+    brief: "Grabbed torrents to rename in qBittorrent, by how that ended."
+    instrument: counter
+    unit: "{torrent}"
+    attributes:
+      - ref: rss2torznab.rename.result
+        requirement_level: required
   - id: metric.rss2torznab.normalise.fallback
     type: metric
     metric_name: rss2torznab.normalise.fallback

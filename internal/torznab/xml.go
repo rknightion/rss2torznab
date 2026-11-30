@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/search"
 )
 
@@ -61,6 +62,11 @@ func (s *Server) writeResults(w http.ResponseWriter, res search.Result) {
 
 func (s *Server) enclosureURL(it search.Item) string {
 	q := url.Values{"apikey": {s.cfg.APIKey}, "form": {it.FormName()}}
+	// The download then renames the grab to exactly this title. A one-off keeps its name, which Sonarr
+	// matches to a special by title; a raw title (no form) is already the torrent's own.
+	if s.d.Renamer != nil && it.Form != 0 && it.Form != model.FormOneOff {
+		q.Set("name", it.Title)
+	}
 	return s.cfg.PublicURL + "/download/" + strconv.FormatInt(it.Release.TorrentID, 10) + "?" + q.Encode()
 }
 

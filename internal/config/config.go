@@ -113,6 +113,14 @@ type Sonarr struct {
 	UmbrellaSeries []int64 `yaml:"umbrella_series"`
 }
 
+// QBittorrent holds the optional download client whose grabs are renamed to their served titles.
+type QBittorrent struct {
+	URL      string `yaml:"url"`
+	Username string `yaml:"username"`
+	Password string `yaml:"password" secret:"true"`
+	Category string `yaml:"category"` // only torrents in it are renamed
+}
+
 // OTLP holds the optional metrics exporter.
 type OTLP struct {
 	Endpoint   string `yaml:"endpoint"`
@@ -127,18 +135,19 @@ type Backup struct {
 
 // Config is the whole configuration.
 type Config struct {
-	Listen    string   `yaml:"listen"`
-	PublicURL string   `yaml:"public_url"`
-	DataDir   string   `yaml:"data_dir"`
-	APIKey    string   `yaml:"api_key" secret:"true"`
-	LogLevel  string   `yaml:"log_level"`
-	Site      Site     `yaml:"site"`
-	Feeds     []Feed   `yaml:"feeds"`
-	Torznab   Torznab  `yaml:"torznab"`
-	Download  Download `yaml:"download"`
-	Sonarr    Sonarr   `yaml:"sonarr"`
-	OTLP      OTLP     `yaml:"otlp"`
-	Backup    Backup   `yaml:"backup"`
+	Listen      string      `yaml:"listen"`
+	PublicURL   string      `yaml:"public_url"`
+	DataDir     string      `yaml:"data_dir"`
+	APIKey      string      `yaml:"api_key" secret:"true"`
+	LogLevel    string      `yaml:"log_level"`
+	Site        Site        `yaml:"site"`
+	Feeds       []Feed      `yaml:"feeds"`
+	Torznab     Torznab     `yaml:"torznab"`
+	Download    Download    `yaml:"download"`
+	Sonarr      Sonarr      `yaml:"sonarr"`
+	QBittorrent QBittorrent `yaml:"qbittorrent"`
+	OTLP        OTLP        `yaml:"otlp"`
+	Backup      Backup      `yaml:"backup"`
 }
 
 // Env reads one environment variable.
@@ -408,6 +417,15 @@ func (c *Config) validate() error {
 			bad(fmt.Sprintf("sonarr.umbrella_series[%d]", i), "must be a positive TVDB id")
 		}
 	}
+	if c.QBittorrent.URL != "" {
+		absURL("qbittorrent.url", c.QBittorrent.URL, false)
+		if c.QBittorrent.Category == "" {
+			bad("qbittorrent.category", "required when qbittorrent.url is set")
+		}
+	}
+	if (c.QBittorrent.Username == "") != (c.QBittorrent.Password == "") {
+		bad("qbittorrent", "username and password must be set together")
+	}
 	if c.OTLP.Endpoint != "" {
 		absURL("otlp.endpoint", c.OTLP.Endpoint, false)
 	}
@@ -423,7 +441,7 @@ func (c *Config) validate() error {
 // Secrets returns every non-empty secret value, for log redaction.
 func (c *Config) Secrets() []string {
 	var out []string
-	for _, s := range []string{c.APIKey, c.Site.RSSKey, c.Sonarr.APIKey, c.OTLP.Token} {
+	for _, s := range []string{c.APIKey, c.Site.RSSKey, c.Sonarr.APIKey, c.QBittorrent.Password, c.OTLP.Token} {
 		if s != "" {
 			out = append(out, s)
 		}

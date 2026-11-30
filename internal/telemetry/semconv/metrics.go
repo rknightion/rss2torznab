@@ -94,6 +94,14 @@ const (
 	ReleasesDescription = "Releases in the store."
 )
 
+// Renames is the counter rss2torznab.renames: Grabbed torrents to rename in qBittorrent, by how that ended.
+// Attributes: rss2torznab.rename.result.
+const (
+	RenamesName        = "rss2torznab.renames"
+	RenamesUnit        = "{torrent}"
+	RenamesDescription = "Grabbed torrents to rename in qBittorrent, by how that ended."
+)
+
 // TorznabQueries is the counter rss2torznab.torznab.queries: Torznab queries by function and result.
 // Attributes: rss2torznab.torznab.function, rss2torznab.torznab.result.
 const (

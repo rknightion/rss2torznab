@@ -76,6 +76,10 @@ func settingsView(c *config.Config) []settingGroup {
 			{"sonarr.url", safeURL(c.Sonarr.URL)}, {"sonarr.api_key", secret(c.Sonarr.APIKey)},
 			{"sonarr.refresh", c.Sonarr.Refresh.D().String()}, {"sonarr.umbrella_series", list(umbrella)},
 		}},
+		settingGroup{"qBittorrent", []setting{
+			{"qbittorrent.url", safeURL(c.QBittorrent.URL)}, {"qbittorrent.username", secret(c.QBittorrent.Username)},
+			{"qbittorrent.password", secret(c.QBittorrent.Password)}, {"qbittorrent.category", c.QBittorrent.Category},
+		}},
 		settingGroup{"Telemetry", []setting{
 			{"otlp.endpoint", safeURL(c.OTLP.Endpoint)}, {"otlp.instance_id", secret(c.OTLP.InstanceID)}, {"otlp.token", secret(c.OTLP.Token)},
 		}})
