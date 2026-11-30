@@ -167,7 +167,10 @@ func (l Live) UmbrellaEpisodes(id int64, season int) []store.UmbrellaEpisode {
 func (l Live) UmbrellaSpan() (model.Date, model.Date, bool) { return l.M().UmbrellaSpan() }
 
 // MatchUmbrella implements search.Umbrella.
-func (l Live) MatchUmbrella(h store.Hit) (store.UmbrellaEpisode, bool) { return l.M().MatchUmbrella(h) }
+func (l Live) MatchUmbrella(h store.Hit) []store.UmbrellaEpisode { return l.M().MatchUmbrella(h) }
+
+// IsStrand implements search.Umbrella.
+func (l Live) IsStrand(h store.Hit) bool { return l.M().IsStrand(h) }
 
 // Spec describes one seeded release and its hand-written keys.
 type Spec struct {

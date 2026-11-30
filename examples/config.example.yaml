@@ -45,8 +45,8 @@ download:
 # sonarr:
 #   url: "http://sonarr:8989"
 #   refresh: 6h
-#   umbrella_series: []        # TVDB ids of umbrella series, whose episodes are separate programmes
-#                              # (season = year); releases are matched to them by air date and title
+#   umbrella_series: []        # TVDB ids of umbrella series: episodes are separate programmes, or are
+#                              # numbered differently; releases are matched by air date and title
 
 # Optional: OpenTelemetry metrics and traces over OTLP/HTTP.
 # otlp:

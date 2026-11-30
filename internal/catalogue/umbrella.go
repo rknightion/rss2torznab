@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,8 +17,9 @@ import (
 )
 
 // An umbrella series is a TVDB series whose episodes are separate programmes, such as a channel's
-// documentaries strand numbered by year. Releases carry the programme's own name, never the
-// series', so they are matched to an episode by air date and episode title instead.
+// documentaries strand numbered by year, or that TVDB numbers differently from the broadcaster. Releases
+// carry the programme's own name, alone or after the series' name, so they are matched to an episode by
+// air date and episode title instead of by number.
 
 // A release dated from windowBefore days before an episode's air date to windowAfter days after it
 // can be that episode.
@@ -74,10 +76,11 @@ func dayNumber(d model.Date) int64 {
 	return time.Date(d.Year, time.Month(d.Month), d.Day, 0, 0, 0, 0, time.UTC).Unix() / 86400
 }
 
-// matchEpisode applies the matching rules to a release's significant words and date.
-func matchEpisode(words []string, date model.Date, eps []umbrellaEp) (store.UmbrellaEpisode, bool) {
+// matchEpisode applies the matching rules to a release's significant words and date. The number is how
+// many words the best episode matched.
+func matchEpisode(words []string, date model.Date, eps []umbrellaEp) (store.UmbrellaEpisode, int, bool) {
 	if len(words) < 2 {
-		return store.UmbrellaEpisode{}, false
+		return store.UmbrellaEpisode{}, 0, false
 	}
 	day := dayNumber(date)
 	best, bestN, tie := -1, 0, false
@@ -102,9 +105,9 @@ func matchEpisode(words []string, date model.Date, eps []umbrellaEp) (store.Umbr
 		}
 	}
 	if best < 0 || tie {
-		return store.UmbrellaEpisode{}, false
+		return store.UmbrellaEpisode{}, bestN, false
 	}
-	return eps[best].ep, true
+	return eps[best].ep, bestN, true
 }
 
 // MatchEpisode finds the umbrella episode a release belongs to. nameFold is the release's folded
@@ -118,7 +121,8 @@ func MatchEpisode(nameFold string, date model.Date, eps []store.UmbrellaEpisode)
 	for i, e := range eps {
 		ue[i] = newUmbrellaEp(e)
 	}
-	return matchEpisode(significant(nameFold), date, ue)
+	e, _, ok := matchEpisode(significant(nameFold), date, ue)
+	return e, ok
 }
 
 // NewUmbrellaMatcher is NewMatcher that also indexes the episodes of the umbrella series. An id in
@@ -209,38 +213,175 @@ func (m *Matcher) UmbrellaSpan() (from, to model.Date, ok bool) {
 	return m.umbFrom, m.umbTo, true
 }
 
-// MatchUmbrella finds the umbrella episode a stored release belongs to (see MatchEpisode). A release
-// that carries another series' TVDB id, or that is an exact catalogue match for a series that is
-// not an umbrella series, is never an umbrella episode.
-func (m *Matcher) MatchUmbrella(h store.Hit) (store.UmbrellaEpisode, bool) {
-	if m == nil || len(m.umbByDay) == 0 {
-		return store.UmbrellaEpisode{}, false
+var (
+	// rePart reads a part number in folded text: "part 2", "pt2", "pt 1 of 2", "pt 1of2".
+	rePart = regexp.MustCompile(`\b(?:part|pt)\s*(\d{1,2})(?:\s*of\s*\d{1,2})?\b`)
+	// reEpPart reads the part number TVDB puts at the end of a title: "The Ambush (2)".
+	reEpPart = regexp.MustCompile(`\((\d{1,2})\)\s*$`)
+)
+
+func partOf(re *regexp.Regexp, s string) string {
+	if g := re.FindStringSubmatch(s); g != nil {
+		return strings.TrimLeft(g[1], "0")
+	}
+	return ""
+}
+
+// strand finds the umbrella series a release is named after, for strands whose releases carry the
+// series' own name ("Panorama - Title", "Panorama: Title"): the longest leading run of the name's
+// words that is a catalogue title must be that of one umbrella series. rest is the remaining words.
+func (m *Matcher) strand(k model.Keys) (id int64, rest string, ok bool) {
+	words := strings.Fields(k.NameFold)
+	for n := len(words); n > 0; n-- {
+		ids := m.exact[" "+strings.Join(words[:n], " ")+" "]
+		if len(ids) == 0 {
+			continue
+		}
+		if len(ids) != 1 || !m.umbrella[ids[0]] {
+			return 0, "", false
+		}
+		return ids[0], strings.Join(words[n:], " "), true
+	}
+	return 0, "", false
+}
+
+// IsStrand reports whether a release is named after an umbrella series. Such a release's own season
+// and episode numbers are the broadcaster's, not TVDB's, so they must not be served.
+func (m *Matcher) IsStrand(h store.Hit) bool {
+	if m == nil || len(m.umbrella) == 0 {
+		return false
 	}
 	if id := h.Release.TVDBID; id != nil && !m.umbrella[*id] {
+		return false
+	}
+	_, _, ok := m.strand(h.Keys)
+	return ok
+}
+
+// releaseDate is the release's air date, or the UTC date it was published.
+func releaseDate(h store.Hit) model.Date {
+	if h.Keys.AirDate != nil {
+		return *h.Keys.AirDate
+	}
+	p := h.Release.PublishedAt.UTC()
+	return model.Date{Year: p.Year(), Month: int(p.Month()), Day: p.Day()}
+}
+
+// matchStrand finds the episode of series id that a release named after it is. An episode fits when
+// at least two thirds of the release's remaining words are in its title and their part numbers do not
+// differ. One aired on the release's own date wins, and needs no title words; without an air date, or
+// within the window around it, the release must have some. A tie is no match.
+func (m *Matcher) matchStrand(h store.Hit, id int64, rest string) (store.UmbrellaEpisode, bool) {
+	if h.Keys.IsPack {
 		return store.UmbrellaEpisode{}, false
+	}
+	part := partOf(rePart, normalise.Fold(h.Release.RawTitle))
+	words := significant(rePart.ReplaceAllString(rest+" "+h.Keys.EpisodeTitleFold, " "))
+	day := dayNumber(releaseDate(h))
+	pick := func(days []int64) (store.UmbrellaEpisode, bool) {
+		var best store.UmbrellaEpisode
+		bestN, tie := -1, false
+		for _, d := range days {
+			for _, c := range m.umbByDay[d] {
+				if c.ep.TVDBID != id {
+					continue
+				}
+				if p := partOf(reEpPart, c.ep.Title); p != "" && part != "" && p != part {
+					continue
+				}
+				n := 0
+				for _, w := range words {
+					if c.words[w] {
+						n++
+					}
+				}
+				if 3*n < 2*len(words) {
+					continue
+				}
+				switch {
+				case n > bestN:
+					best, bestN, tie = c.ep, n, false
+				case n == bestN:
+					tie = true
+				}
+			}
+		}
+		return best, bestN >= 0 && !tie
+	}
+	if h.Keys.AirDate != nil {
+		if e, ok := pick([]int64{day}); ok {
+			return e, true
+		}
+	}
+	if len(words) == 0 {
+		return store.UmbrellaEpisode{}, false
+	}
+	var days []int64
+	for d := day - windowAfter; d <= day+windowBefore; d++ {
+		days = append(days, d)
+	}
+	return pick(days)
+}
+
+// MatchUmbrella finds the umbrella episodes a stored release is. A release named after an umbrella
+// series is matched to that series alone (see matchStrand); any other is matched by its name (see
+// MatchEpisode). Two strands can list the same programme, so each series with the best match gives
+// one episode. A release that carries another series' TVDB id, or that is an exact catalogue match for
+// a series that is not an umbrella series, is never an umbrella episode.
+func (m *Matcher) MatchUmbrella(h store.Hit) []store.UmbrellaEpisode {
+	if m == nil || len(m.umbByDay) == 0 {
+		return nil
+	}
+	if id := h.Release.TVDBID; id != nil && !m.umbrella[*id] {
+		return nil
 	}
 	if se, ok := m.Match(h.Keys); ok && !m.umbrella[se.TVDBID] {
-		return store.UmbrellaEpisode{}, false
+		return nil
 	}
-	var date model.Date
-	if h.Keys.AirDate != nil {
-		date = *h.Keys.AirDate
-	} else {
-		p := h.Release.PublishedAt.UTC()
-		date = model.Date{Year: p.Year(), Month: int(p.Month()), Day: p.Day()}
+	if id, rest, ok := m.strand(h.Keys); ok {
+		if e, ok := m.matchStrand(h, id, rest); ok {
+			return []store.UmbrellaEpisode{e}
+		}
+		return nil
+	}
+	date := releaseDate(h)
+	if h.Keys.IsPack || (h.Keys.Year != nil && *h.Keys.Year != date.Year) {
+		return nil // several programmes, or one made in another year and published near the air date
 	}
 	day := dayNumber(date)
-	var cands []umbrellaEp
+	bySeries := map[int64][]umbrellaEp{}
 	for d := day - windowAfter; d <= day+windowBefore; d++ {
 		for _, c := range m.umbByDay[d] {
 			// A release that already carries an umbrella id keeps it: only that series' episodes compete.
 			if id := h.Release.TVDBID; id != nil && c.ep.TVDBID != *id {
 				continue
 			}
-			cands = append(cands, c)
+			bySeries[c.ep.TVDBID] = append(bySeries[c.ep.TVDBID], c)
 		}
 	}
-	return matchEpisode(significant(h.Keys.NameFold), date, cands)
+	out := matchAcross(significant(h.Keys.NameFold), date, bySeries)
+	if len(out) == 0 {
+		// "Name - Subtitle", where the series lists the whole as one title.
+		out = matchAcross(significant(h.Keys.NameFold+" "+h.Keys.EpisodeTitleFold), date, bySeries)
+	}
+	return out
+}
+
+// matchAcross matches a release to each series and keeps the series with the most matched words.
+func matchAcross(words []string, date model.Date, bySeries map[int64][]umbrellaEp) []store.UmbrellaEpisode {
+	var out []store.UmbrellaEpisode
+	bestN := 0
+	for _, eps := range bySeries {
+		e, n, ok := matchEpisode(words, date, eps)
+		switch {
+		case n > bestN && ok:
+			out, bestN = []store.UmbrellaEpisode{e}, n
+		case n == bestN && ok:
+			out = append(out, e)
+		}
+	}
+	slices.SortFunc(out, func(a, b store.UmbrellaEpisode) int { return cmp.Compare(a.TVDBID, b.TVDBID) })
+	return out
 }
 
 // WithUmbrella sets the TVDB ids of the umbrella series, whose episodes each refresh also reads. Call

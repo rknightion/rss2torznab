@@ -152,3 +152,32 @@ func TestUmbrellaRSS(t *testing.T) {
 		})
 	}
 }
+
+// A release named after an umbrella series is served only as the episode it matches: its own numbers
+// are the broadcaster's, and Sonarr would read them as another episode.
+func TestStrandIsServedOnlyAsItsEpisode(t *testing.T) {
+	const custody = int64(88)
+	m := catalogue.NewUmbrellaMatcher(
+		[]store.Series{{TVDBID: custody, Title: "Night Custody", SeriesType: "standard", TitlesFold: []string{" night custody "}}},
+		[]int64{custody},
+		[]store.UmbrellaEpisode{{TVDBID: custody, Season: 0, Episode: 18, AirDate: model.Date{Year: 2023, Month: 12, Day: 10}, Title: "The Prowler"}})
+	s := newSearcher(t, searchtest.Live{M: func() *catalogue.Matcher { return m }}, search.Options{},
+		searchtest.Spec{ID: 1, Name: "night custody", Season: I(11), Ep: I(1), Air: "2023-12-10", Forms: std | daily, TVDB: custody},
+		searchtest.Spec{ID: 2, Name: "night custody", Season: I(9), Pack: true, Forms: pack, TVDB: custody},
+		searchtest.Spec{ID: 3, Name: "night custody", Air: "2022-01-01", Forms: daily, TVDB: custody})
+	for _, r := range []struct {
+		name string
+		p    search.Params
+		want []string
+	}{
+		{"its episode", search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(0), Ep: ep(t, "18")}, []string{"1:umbrella"}},
+		{"its season", search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(0)}, []string{"1:umbrella"}},
+		{"the broadcaster's number", search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(11), Ep: ep(t, "1")}, []string{"1:umbrella"}},
+		{"the broadcaster's pack", search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(9)}, nil},
+		{"rss", search.Params{T: "tvsearch"}, []string{"3:daily", "1:umbrella"}},
+	} {
+		if got := brief(do(t, s, r.p)); !slices.Equal(got, r.want) {
+			t.Errorf("%s: %v, want %v", r.name, got, r.want)
+		}
+	}
+}

@@ -53,8 +53,11 @@ type Umbrella interface {
 	UmbrellaEpisodes(tvdbID int64, season int) []store.UmbrellaEpisode
 	// UmbrellaSpan returns the first and last air dates of every umbrella episode.
 	UmbrellaSpan() (from, to model.Date, ok bool)
-	// MatchUmbrella returns the umbrella episode a release is.
-	MatchUmbrella(h store.Hit) (store.UmbrellaEpisode, bool)
+	// MatchUmbrella returns the umbrella episodes a release is, at most one for each series.
+	MatchUmbrella(h store.Hit) []store.UmbrellaEpisode
+	// IsStrand reports whether a release is named after an umbrella series, so that its own season and
+	// episode numbers must not be served.
+	IsStrand(h store.Hit) bool
 }
 
 // EpisodeRenderer is the optional side of a Renderer that renders a release in standard form as
@@ -401,9 +404,7 @@ func (s *Searcher) umbrellaCount(ctx context.Context, f store.Filter, base strin
 	}
 	n := 0
 	for _, h := range hits {
-		if _, ok := s.umb.MatchUmbrella(h); ok {
-			n++
-		}
+		n += len(s.umb.MatchUmbrella(h))
 	}
 	s.counts.key, s.counts.n, s.counts.exp = key, n, now.Add(umbrellaCountTTL)
 	return n, nil
@@ -464,12 +465,13 @@ func (s *Searcher) umbrellaSearch(ctx context.Context, p Params, f store.Filter,
 		if seen[h.Release.TorrentID] {
 			continue
 		}
-		e, ok := s.umb.MatchUmbrella(h)
-		if !ok || e.TVDBID != id || !want[key{e.Season, e.Episode}] {
-			continue
-		}
-		if it, ok := s.umbrellaItem(h, e, name); ok {
-			out = append(out, it)
+		for _, e := range s.umb.MatchUmbrella(h) {
+			if e.TVDBID != id || !want[key{e.Season, e.Episode}] {
+				continue
+			}
+			if it, ok := s.umbrellaItem(h, e, name); ok {
+				out = append(out, it)
+			}
 		}
 	}
 	return out, nil
@@ -488,20 +490,19 @@ func (s *Searcher) umbrellaItem(h store.Hit, e store.UmbrellaEpisode, name strin
 	return Item{Release: r, Keys: h.Keys, Form: model.FormStandard, Title: t, Umbrella: &e}, true
 }
 
-// rssUmbrella returns the umbrella item of a listed release, if it matches an umbrella episode.
-func (s *Searcher) rssUmbrella(h store.Hit) (Item, bool) {
-	if s.umb == nil {
-		return Item{}, false
+// umbrellaItems returns a release as each umbrella episode it matches.
+func (s *Searcher) umbrellaItems(h store.Hit) []Item {
+	var out []Item
+	for _, e := range s.umb.MatchUmbrella(h) {
+		name, ok := s.umb.UmbrellaName(e.TVDBID)
+		if !ok {
+			continue
+		}
+		if it, ok := s.umbrellaItem(h, e, name); ok {
+			out = append(out, it)
+		}
 	}
-	e, ok := s.umb.MatchUmbrella(h)
-	if !ok {
-		return Item{}, false
-	}
-	name, ok := s.umb.UmbrellaName(e.TVDBID)
-	if !ok {
-		return Item{}, false
-	}
-	return s.umbrellaItem(h, e, name)
+	return out
 }
 
 func (s *Searcher) isCountry(tok string) bool {
@@ -621,8 +622,8 @@ func (s *Searcher) expand(hits []store.Hit, pl plan) []Item {
 		}
 		items = append(items, s.itemsFor(h, pl)...)
 		if pl.shape == shapeRSS {
-			if it, ok := s.rssUmbrella(h); ok {
-				items = append(items, it)
+			if s.umb != nil && !s.umb.IsStrand(h) {
+				items = append(items, s.umbrellaItems(h)...)
 			}
 		}
 	}
@@ -647,6 +648,16 @@ func (s *Searcher) acceptTVDB(h store.Hit, pl plan) bool {
 }
 
 func (s *Searcher) itemsFor(h store.Hit, pl plan) []Item {
+	if s.umb != nil && s.umb.IsStrand(h) {
+		if items := s.umbrellaItems(h); len(items) > 0 {
+			return items
+		}
+		// Unmatched: Sonarr would read its season as TVDB or scene numbering and take a wrong episode.
+		h.Keys.Forms &^= model.FormStandard | model.FormPack
+		if h.Keys.Forms == 0 {
+			return nil
+		}
+	}
 	var seriesType, echo string
 	typed := false
 	if s.cat != nil {
