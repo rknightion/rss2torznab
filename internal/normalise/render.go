@@ -2,6 +2,7 @@ package normalise
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/rknightion/rss2torznab/internal/model"
@@ -144,7 +145,7 @@ func Render(p Parsed, f model.FormSet, name string) (string, bool) {
 		}
 		parts = append(parts, fmt.Sprintf("%04d", year))
 	}
-	for _, tok := range []string{p.Resolution, p.Source, p.Codec} {
+	for _, tok := range []string{sceneResolution(p.Resolution), p.Source, p.Codec} {
 		if tok = onlyAlnum(strings.ReplaceAll(tok, "-", "")); tok != "" {
 			if tok == "WEBDL" {
 				tok = "WEB-DL"
@@ -157,6 +158,16 @@ func Render(p Parsed, f model.FormSet, name string) (string, bool) {
 		out += "-" + g
 	}
 	return out, true
+}
+
+// sceneResolution is the resolution label to render. Sonarr cannot parse a season pack labelled with an
+// unusual SD height ("S02.468p"), so any height under 720 that it does not know becomes 480p.
+func sceneResolution(res string) string {
+	n, err := strconv.Atoi(strings.TrimSuffix(res, "p"))
+	if err != nil || n >= 720 || n == 480 || n == 540 || n == 576 {
+		return res
+	}
+	return "480p"
 }
 
 // RenderEpisode renders a placed release in standard form as episode SxxEyy of the named series
