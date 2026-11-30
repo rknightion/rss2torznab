@@ -190,14 +190,15 @@ func (m *Matcher) UmbrellaByTitle(q string) (int64, bool) {
 	return found[0], true
 }
 
-// UmbrellaEpisodes returns the episodes of one season of an umbrella series, by episode number.
+// UmbrellaEpisodes returns the episodes of an umbrella series that Sonarr searches for in a season: its
+// scene season when it has one.
 func (m *Matcher) UmbrellaEpisodes(tvdbID int64, season int) []store.UmbrellaEpisode {
 	if m == nil {
 		return nil
 	}
 	var out []store.UmbrellaEpisode
 	for _, e := range m.umbList[tvdbID] {
-		if e.Season == season {
+		if s, _ := e.Numbers(); s == season {
 			out = append(out, e)
 		}
 	}
@@ -395,6 +396,8 @@ type sonarrEpisode struct {
 	SeasonNumber  int    `json:"seasonNumber"`
 	EpisodeNumber int    `json:"episodeNumber"`
 	Title         string `json:"title"`
+	SceneSeason   *int   `json:"sceneSeasonNumber"`
+	SceneEpisode  *int   `json:"sceneEpisodeNumber"`
 	AirDate       string `json:"airDate"`
 }
 
@@ -415,7 +418,11 @@ func (c *Catalogue) fetchUmbrella(ctx context.Context, raw []sonarrSeries) ([]st
 			if err != nil {
 				continue
 			}
-			out = append(out, store.UmbrellaEpisode{TVDBID: s.TVDBID, Season: e.SeasonNumber, Episode: e.EpisodeNumber, AirDate: d, Title: e.Title})
+			ue := store.UmbrellaEpisode{TVDBID: s.TVDBID, Season: e.SeasonNumber, Episode: e.EpisodeNumber, AirDate: d, Title: e.Title}
+			if e.SceneSeason != nil && e.SceneEpisode != nil {
+				ue.SceneSeason, ue.SceneEpisode = *e.SceneSeason, *e.SceneEpisode
+			}
+			out = append(out, ue)
 		}
 	}
 	return out, nil

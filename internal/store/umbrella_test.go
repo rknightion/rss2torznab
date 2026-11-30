@@ -57,7 +57,7 @@ func TestUmbrellaEpisodesReplaceWithCatalogueAtomically(t *testing.T) {
 	ctx := context.Background()
 	d, _ := model.ParseDate("2026-11-28")
 	series := []Series{{TVDBID: 5, Title: "Old", SeriesType: "standard", TitlesFold: []string{" old "}}}
-	old := []UmbrellaEpisode{{TVDBID: 5, Season: 2026, Episode: 62, AirDate: d, Title: "First"}, {TVDBID: 5, Season: 2026, Episode: 63, AirDate: d, Title: "Second"}}
+	old := []UmbrellaEpisode{{TVDBID: 5, Season: 2026, Episode: 62, SceneSeason: 12, SceneEpisode: 3, AirDate: d, Title: "First"}, {TVDBID: 5, Season: 2026, Episode: 63, AirDate: d, Title: "Second"}}
 	if err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, old, t0, nil); err != nil {
 		t.Fatal(err)
 	}

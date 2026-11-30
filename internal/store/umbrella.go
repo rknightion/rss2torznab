@@ -15,13 +15,25 @@ type UmbrellaEpisode struct {
 	TVDBID  int64
 	Season  int
 	Episode int
-	AirDate model.Date
-	Title   string
+	// SceneSeason and SceneEpisode are Sonarr's scene numbers. SceneEpisode is 0 when it has none.
+	SceneSeason  int
+	SceneEpisode int
+	AirDate      model.Date
+	Title        string
+}
+
+// Numbers returns the season and episode Sonarr knows the episode by in a release title: the scene
+// numbers when it has them, because Sonarr searches by those and reads a title by them first.
+func (e UmbrellaEpisode) Numbers() (season, episode int) {
+	if e.SceneEpisode > 0 {
+		return e.SceneSeason, e.SceneEpisode
+	}
+	return e.Season, e.Episode
 }
 
 // UmbrellaEpisodes returns the stored umbrella episodes, by series, season and episode.
 func (s *Store) UmbrellaEpisodes(ctx context.Context) ([]UmbrellaEpisode, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT tvdb_id, season, episode, air_date, title FROM umbrella_episodes ORDER BY tvdb_id, season, episode`)
+	rows, err := s.r.QueryContext(ctx, `SELECT tvdb_id, season, episode, scene_season, scene_episode, air_date, title FROM umbrella_episodes ORDER BY tvdb_id, season, episode`)
 	if err != nil {
 		return nil, fmt.Errorf("umbrella episodes: %w", err)
 	}
@@ -30,7 +42,7 @@ func (s *Store) UmbrellaEpisodes(ctx context.Context) ([]UmbrellaEpisode, error)
 	for rows.Next() {
 		var e UmbrellaEpisode
 		var air string
-		if err := rows.Scan(&e.TVDBID, &e.Season, &e.Episode, &air, &e.Title); err != nil {
+		if err := rows.Scan(&e.TVDBID, &e.Season, &e.Episode, &e.SceneSeason, &e.SceneEpisode, &air, &e.Title); err != nil {
 			return nil, fmt.Errorf("umbrella episodes: %w", err)
 		}
 		if e.AirDate, err = model.ParseDate(air); err != nil {
@@ -66,8 +78,8 @@ func replaceUmbrellaTx(ctx context.Context, tx *sql.Tx, episodes []UmbrellaEpiso
 		return err
 	}
 	for _, e := range episodes {
-		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO umbrella_episodes (tvdb_id, season, episode, air_date, title) VALUES (?,?,?,?,?)`,
-			e.TVDBID, e.Season, e.Episode, e.AirDate.String(), e.Title); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT OR REPLACE INTO umbrella_episodes (tvdb_id, season, episode, scene_season, scene_episode, air_date, title) VALUES (?,?,?,?,?,?,?)`,
+			e.TVDBID, e.Season, e.Episode, e.SceneSeason, e.SceneEpisode, e.AirDate.String(), e.Title); err != nil {
 			return err
 		}
 	}

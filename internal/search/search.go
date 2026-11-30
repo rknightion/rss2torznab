@@ -49,7 +49,7 @@ type Umbrella interface {
 	UmbrellaName(tvdbID int64) (string, bool)
 	// UmbrellaByTitle resolves a query to the one umbrella series with that title or alias.
 	UmbrellaByTitle(q string) (int64, bool)
-	// UmbrellaEpisodes returns one season's episodes of an umbrella series.
+	// UmbrellaEpisodes returns the episodes of an umbrella series that Sonarr searches for in a season.
 	UmbrellaEpisodes(tvdbID int64, season int) []store.UmbrellaEpisode
 	// UmbrellaSpan returns the first and last air dates of every umbrella episode.
 	UmbrellaSpan() (from, to model.Date, ok bool)
@@ -446,7 +446,7 @@ func (s *Searcher) umbrellaSearch(ctx context.Context, p Params, f store.Filter,
 	want := map[key]bool{}
 	var first, last model.Date
 	for _, e := range s.umb.UmbrellaEpisodes(id, *p.Season) {
-		if p.Ep != nil && e.Episode != p.Ep.Number {
+		if _, n := e.Numbers(); p.Ep != nil && n != p.Ep.Number {
 			continue
 		}
 		if len(want) == 0 || e.AirDate.String() < first.String() {
@@ -488,7 +488,8 @@ func (s *Searcher) umbrellaSearch(ctx context.Context, p Params, f store.Filter,
 // umbrellaItem serves a release as episode e of the umbrella series called name, with that
 // series' TVDB id.
 func (s *Searcher) umbrellaItem(h store.Hit, e store.UmbrellaEpisode, name string) (Item, bool) {
-	t, ok := s.erend.RenderEpisode(h.Release, h.Keys, name, e.Season, e.Episode)
+	season, episode := e.Numbers()
+	t, ok := s.erend.RenderEpisode(h.Release, h.Keys, name, season, episode)
 	if !ok {
 		return Item{}, false
 	}
