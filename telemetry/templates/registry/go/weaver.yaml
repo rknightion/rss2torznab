@@ -1,7 +1,11 @@
-# Weaver Forge config: Go constants for the rss2torznab registry. Output is gofmt-ed by `just semconv`.
+# Weaver Forge config: Go constants for the service registry. Output is gofmt-ed by `just semconv`.
+params:
+  namespace: rss2torznab
+  package: semconv
+
 templates:
   - template: attributes.go.j2
-    filter: '[.groups[] | select(.type == "attribute_group" and .id == "registry.rss2torznab") | .attributes[]] | sort_by(.name)'
+    filter: '[.groups[] | select(.type == "attribute_group" and (.id == ("registry." + $params.namespace) or (.id | startswith("registry." + $params.namespace + ".")))) | .attributes[]] | sort_by(.name)'
     application_mode: single
     file_name: attributes.go
   - template: metrics.go.j2

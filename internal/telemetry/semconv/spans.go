@@ -2,8 +2,8 @@
 
 package semconv
 
-// Names of the internal spans rss2torznab starts. Client and server spans are named by the HTTP
-// conventions instead.
+// Names of the internal spans rss2torznab starts. Client and server spans follow the
+// standard OpenTelemetry transport conventions instead.
 const (
 	// CatalogueRefreshSpan: One Sonarr catalogue refresh. A root span; the Sonarr requests are its HTTP client children.
 	CatalogueRefreshSpan = "rss2torznab.catalogue.refresh"

@@ -2,63 +2,64 @@
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
+import 'semconv.just'
+
 tools_dir := justfile_directory() + "/.tools"
 # renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
 golangci_lint_version := "v2.15.0"
 # renovate: datasource=go depName=golang.org/x/vuln
 govulncheck_version := "v1.10.0"
 golangci_lint_dir := tools_dir + "/golangci-lint-" + golangci_lint_version
-# renovate: datasource=docker depName=otel/weaver
-weaver_version := "v0.29.0@sha256:b54cbea7eab65797a68523244dfe91b075dcdca5da08138725c4380450b1f9ee"
-weaver := "docker run --rm -u $(id -u):$(id -g) -e HOME=/tmp -v " + justfile_directory() + ":/src -w /src/telemetry otel/weaver:" + weaver_version
 
 default:
-    @just --list
+    @just --list </dev/null
+
+# Install pinned tools and download Go and web dependencies
+setup: _install-golangci-lint _web-install
+    go mod download
+
+# Format Go files and justfiles in place
+[group('dev')]
+fmt:
+    gofmt -w .
+    just --fmt </dev/null
+    just --fmt --justfile semconv.just </dev/null
 
 # Run the tests with the race detector
+[group('check')]
 test:
     CGO_ENABLED=1 go test -race ./...
 
-# Fail if any Go file is not gofmt-formatted
+# Fail if any Go file or justfile is not formatted
+[group('check')]
 fmt-check:
     test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+    just --fmt --check </dev/null
+    just --fmt --justfile semconv.just --check </dev/null
 
 # Fail if go.mod or go.sum would change under go mod tidy
+[group('check')]
 tidy-check:
     go mod tidy -diff
 
+[private]
 _install-golangci-lint:
     mkdir -p {{ golangci_lint_dir }}
     test -x {{ golangci_lint_dir }}/golangci-lint || GOBIN={{ golangci_lint_dir }} go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{ golangci_lint_version }}
 
 # Run golangci-lint
+[group('check')]
 lint: _install-golangci-lint
     {{ golangci_lint_dir }}/golangci-lint run ./...
 
 # Run govulncheck
+[group('check')]
 vuln:
     go run golang.org/x/vuln/cmd/govulncheck@{{ govulncheck_version }} ./...
 
-# Check the telemetry registry and regenerate internal/telemetry/semconv and docs/telemetry.md
-semconv:
-    {{ weaver }} registry check -r registry
-    {{ weaver }} registry generate -r registry -t templates go /src/internal/telemetry/semconv
-    {{ weaver }} registry generate -r registry -t templates markdown /src/docs
-    gofmt -w internal/telemetry/semconv
-
-# Fail if the telemetry registry is invalid or the generated code or docs are stale
-semconv-check:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    out={{ tools_dir }}/semconv-check
-    rm -rf "$out" && mkdir -p "$out"
-    {{ weaver }} registry check -r registry
-    {{ weaver }} registry generate -r registry -t templates go /src/.tools/semconv-check/go
-    {{ weaver }} registry generate -r registry -t templates markdown /src/.tools/semconv-check/markdown
-    gofmt -w "$out/go"
-    diff -r internal/telemetry/semconv "$out/go"
-    diff docs/telemetry.md "$out/markdown/telemetry.md"
-    echo "semconv: generated files are current"
+# Run the local check suite (run `just semconv-check` separately when Docker is available)
+[group('check')]
+check: fmt-check tidy-check lint test web-check vuln
 
 _web-install:
     cd web && npm ci --ignore-scripts --no-audit --no-fund
