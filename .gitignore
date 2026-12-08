@@ -6,6 +6,7 @@
 *.db-wal
 *.db-shm
 codex/
+docs/superpowers/
 .tools/
 .env
 /internal/webui/dist/*
