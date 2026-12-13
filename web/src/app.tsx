@@ -24,7 +24,7 @@ import { Failed, Message, TextLink } from "@/parts/parts"
 const PRODUCT = "rss2torznab"
 
 export function Mark() {
-  // As a mask the vendored file takes the theme's ink, which an <img> could not give it.
+  // Inherit the text colour on both the sign-in page and the deep teal navigation.
   return <span aria-hidden className="size-5 bg-current" style={{ mask: `url("${mark}") center / contain no-repeat` }} />
 }
 
