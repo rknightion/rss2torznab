@@ -133,16 +133,14 @@ const PAIR = [{ label: "Field", width: "w-56" }, { label: "Value" }]
 
 function Pairs({ rows }: { rows: [string, React.ReactNode][] }) {
   return (
-    <div className="-mx-6 -my-5">
-      <DataTable columns={PAIR} minWidth="min-w-0">
-        {rows.map(([k, v]) => (
-          <Row key={k}>
-            <Cell className="text-ink-muted">{k}</Cell>
-            <Cell className="font-mono break-all whitespace-normal">{v}</Cell>
-          </Row>
-        ))}
-      </DataTable>
-    </div>
+    <DataTable columns={PAIR} minWidth="min-w-0">
+      {rows.map(([k, v]) => (
+        <Row key={k}>
+          <Cell className="text-ink-muted">{k}</Cell>
+          <Cell className="font-mono break-all whitespace-normal">{v}</Cell>
+        </Row>
+      ))}
+    </DataTable>
   )
 }
 
@@ -157,7 +155,7 @@ function Titles({ data }: { data: ReleaseDetail }) {
     <>
       <Pairs rows={rows} />
       {data.forms.length === 0 ? (
-        <p className="mt-10 text-sm text-ink-muted">This title was not recognised, so it is served exactly as the site wrote it.</p>
+        <p className="mt-5 text-sm text-ink-muted">This title was not recognised, so it is served exactly as the site wrote it.</p>
       ) : null}
     </>
   )
