@@ -13,17 +13,21 @@
   --space-8: 32px;
   --space-12: 48px;
   --space-16: 64px;
-  --radius-control: 3px;
-  --radius-container: 0px;
-  --radius-overlay: 6px;
+  --radius-status: 6px;
+  --radius-control: 8px;
+  --radius-group: 12px;
+  --radius-container: 16px;
+  --radius-overlay: 16px;
   --radius-full: 9999px;
   --row-table: 36px;
-  --font-family-sans: Hanken Grotesk,system-ui,sans-serif;
-  --font-family-mono: JetBrains Mono,ui-monospace,monospace;
-  --font-size-2xs: 10px;
-  --font-size-xs: 11px;
-  --font-size-sm: 12.5px;
-  --font-size-md: 13.5px;
+  --row-quiet: 28px;
+  --row-narrow: 44px;
+  --font-family-sans: 'Space Grotesk', system-ui, sans-serif;
+  --font-family-mono: 'Space Grotesk', ui-monospace, monospace;
+  --font-size-2xs: 11px;
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-md: 14px;
   --font-size-lg: 15px;
   --font-size-xl: 18px;
   --font-size-2xl: 24px;
@@ -34,34 +38,48 @@
   --duration-fast: 120ms;
   --duration-base: 160ms;
   --duration-slow: 200ms;
-  --tracking-label: 0.13em;
-  --color-bg-canvas: oklch(0.962 0.007 227);
-  --color-bg-surface: oklch(0.982 0.004 227);
-  --color-bg-raised: oklch(1 0 0);
-  --color-bg-hover: oklch(0.945 0.009 227);
-  --color-bg-selected: oklch(0.925 0.012 227);
-  --color-bg-track: oklch(0.85 0.01 227);
-  --color-bg-inverse: oklch(0.27 0.012 227);
-  --color-bg-accent: #1d6a8a;
-  --color-bg-accent-soft: #e4eef4;
-  --color-fg-default: oklch(0.24 0.012 227);
-  --color-fg-soft: oklch(0.37 0.015 227);
-  --color-fg-muted: oklch(0.5 0.018 227);
-  --color-fg-faint: oklch(0.65 0.015 227); /** Decorative/disabled/placeholder only — exempt from AA text checks, never for readable copy. */
-  --color-fg-on-accent: oklch(1 0 0);
-  --color-fg-on-inverse: oklch(0.93 0.005 227);
-  --color-border-default: oklch(0.9 0.008 227);
-  --color-border-strong: oklch(0.82 0.01 227);
-  --color-status-ok: #237346;
-  --color-status-warn: #885d01;
-  --color-status-fail: #a83a2e;
-  --color-status-running: #1d6a8a; /** The system is doing this now. Filled right-pointing triangle; the only status glyph that implies motion. */
-  --color-status-queued: #1d6a8a; /** Accepted and waiting to start. Hollow diamond: in hand, not yet acting. */
-  --color-status-retired: oklch(0.5 0.018 227); /** No longer live and carrying no verdict. Hollow square, the unfilled twin of OK. */
-  --color-status-info: oklch(0.5 0.018 227); /** A note, not a state. Hollow circle, the unfilled twin of FAIL. */
-  --color-diff-added: #dcefe2; /** Inline revision addition tint. Text on it uses fg.default; additions also carry an underline. */
-  --color-diff-removed: #f4dfda; /** Inline revision removal tint. Text on it uses fg.default; removals also carry a strike-through. */
-  --color-accent-hover: #175874;
+  --tracking-label: 0.01em;
+  --ease-glide: cubic-bezier(0.22, 0.74, 0.3, 1);
+  --color-bg-canvas: #ffffff;
+  --color-bg-surface: #ffffff;
+  --color-bg-raised: #ffffff;
+  --color-bg-hover: #eef5f5;
+  --color-bg-selected: #d3f3ec;
+  --color-bg-track: #bbd5d4;
+  --color-bg-inverse: #003f40;
+  --color-bg-accent: #00645c;
+  --color-bg-accent-soft: #d3f3ec;
+  --color-bg-action: #ffbf47;
+  --color-bg-nav: #003f40;
+  --color-bg-nav-selected: #8cebd2;
+  --color-fg-default: #102e2e;
+  --color-fg-soft: #405860;
+  --color-fg-muted: #405d5d;
+  --color-fg-faint: #667f79; /** Decoration and disabled controls only. Use muted ink for placeholders. */
+  --color-fg-on-accent: #ffffff;
+  --color-fg-on-inverse: #ffffff;
+  --color-fg-on-action: #332100;
+  --color-fg-on-nav: #ffffff;
+  --color-fg-on-nav-selected: #003532;
+  --color-border-default: #d0e2e2;
+  --color-border-strong: #667f79;
+  --color-status-ok: #155d3a;
+  --color-status-ok-bg: #e2f6ec;
+  --color-status-warn: #7c4304;
+  --color-status-warn-bg: #fff0d6;
+  --color-status-fail: #a02b21;
+  --color-status-fail-bg: #ffebe7;
+  --color-status-running: #005d5b;
+  --color-status-running-bg: #d8f5ef;
+  --color-status-queued: #005d5b;
+  --color-status-queued-bg: #d8f5ef;
+  --color-status-retired: #405860;
+  --color-status-retired-bg: #edf3f4;
+  --color-status-info: #405860;
+  --color-status-info-bg: #edf3f4;
+  --color-diff-added: #e2f6ec; /** Use default ink and underline the addition. */
+  --color-diff-removed: #ffebe7; /** Use default ink and strike through the removal. */
+  --color-accent-hover: #004c50;
 }
 
 /**
@@ -69,31 +87,44 @@
  */
 
 [data-theme="dark"] {
-  --color-bg-canvas: oklch(0.195 0.01 227);
-  --color-bg-surface: oklch(0.225 0.011 227);
-  --color-bg-raised: oklch(0.26 0.012 227);
-  --color-bg-hover: oklch(0.245 0.012 227);
-  --color-bg-selected: oklch(0.28 0.014 227);
-  --color-bg-track: oklch(0.36 0.012 227);
-  --color-bg-inverse: oklch(0.245 0.012 227);
-  --color-bg-accent: #66aecb;
-  --color-bg-accent-soft: #1f2f38;
-  --color-fg-default: oklch(0.92 0.006 227);
-  --color-fg-soft: oklch(0.8 0.01 227);
-  --color-fg-muted: oklch(0.7 0.015 227);
-  --color-fg-faint: oklch(0.55 0.015 227); /** Decorative/disabled/placeholder only — exempt from AA text checks. */
-  --color-fg-on-accent: #0e161b;
-  --color-fg-on-inverse: oklch(0.92 0.006 227);
-  --color-border-default: oklch(0.31 0.012 227);
-  --color-border-strong: oklch(0.4 0.014 227);
-  --color-status-ok: #5fae7f;
-  --color-status-warn: #c9a04a;
-  --color-status-fail: #d97b64;
-  --color-status-running: #66aecb; /** The system is doing this now. Filled right-pointing triangle; the only status glyph that implies motion. */
-  --color-status-queued: #66aecb; /** Accepted and waiting to start. Hollow diamond: in hand, not yet acting. */
-  --color-status-retired: oklch(0.7 0.015 227); /** No longer live and carrying no verdict. Hollow square, the unfilled twin of OK. */
-  --color-status-info: oklch(0.7 0.015 227); /** A note, not a state. Hollow circle, the unfilled twin of FAIL. */
-  --color-diff-added: #1c3b29; /** Inline revision addition tint. Text on it uses fg.default; additions also carry an underline. */
-  --color-diff-removed: #4d261f; /** Inline revision removal tint. Text on it uses fg.default; removals also carry a strike-through. */
-  --color-accent-hover: #7cbcd6;
+  --color-bg-canvas: #07191c;
+  --color-bg-surface: #10282b;
+  --color-bg-raised: #1b3439;
+  --color-bg-hover: #163335;
+  --color-bg-selected: #143d3d;
+  --color-bg-track: #335557;
+  --color-bg-inverse: #002e32;
+  --color-bg-accent: #65e6cb;
+  --color-bg-accent-soft: #143d3d;
+  --color-bg-action: #ffbf47;
+  --color-bg-nav: #002e32;
+  --color-bg-nav-selected: #8cebd2;
+  --color-fg-default: #f6fcf3;
+  --color-fg-soft: #d6efeb;
+  --color-fg-muted: #b4cdc8;
+  --color-fg-faint: #7b9993; /** Decoration and disabled controls only. Use muted ink for placeholders. */
+  --color-fg-on-accent: #07191c;
+  --color-fg-on-inverse: #ffffff;
+  --color-fg-on-action: #332100;
+  --color-fg-on-nav: #ffffff;
+  --color-fg-on-nav-selected: #003532;
+  --color-border-default: #25484b;
+  --color-border-strong: #7b9993;
+  --color-status-ok: #94e6b4;
+  --color-status-ok-bg: #103e32;
+  --color-status-warn: #ffcf8a;
+  --color-status-warn-bg: #462f16;
+  --color-status-fail: #ffad9f;
+  --color-status-fail-bg: #4f2526;
+  --color-status-running: #8cebd2;
+  --color-status-running-bg: #113d3c;
+  --color-status-queued: #8cebd2;
+  --color-status-queued-bg: #113d3c;
+  --color-status-retired: #b4cdc8;
+  --color-status-retired-bg: #1b3439;
+  --color-status-info: #b4cdc8;
+  --color-status-info-bg: #1b3439;
+  --color-diff-added: #103e32; /** Use default ink and underline the addition. */
+  --color-diff-removed: #4f2526; /** Use default ink and strike through the removal. */
+  --color-accent-hover: #8cebd2;
 }

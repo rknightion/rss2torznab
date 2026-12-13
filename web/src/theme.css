@@ -26,6 +26,19 @@
   --color-ink-muted: var(--color-fg-muted);
   --color-ink-faint: var(--color-fg-faint);
   --color-on-inverse: var(--color-fg-on-inverse);
+  --color-action: var(--color-bg-action);
+  --color-on-action: var(--color-fg-on-action);
+  --color-nav: var(--color-bg-nav);
+  --color-on-nav: var(--color-fg-on-nav);
+  --color-nav-selected: var(--color-bg-nav-selected);
+  --color-on-nav-selected: var(--color-fg-on-nav-selected);
+  --color-ok-soft: var(--color-status-ok-bg);
+  --color-warn-soft: var(--color-status-warn-bg);
+  --color-fail-soft: var(--color-status-fail-bg);
+  --color-running-soft: var(--color-status-running-bg);
+  --color-queued-soft: var(--color-status-queued-bg);
+  --color-retired-soft: var(--color-status-retired-bg);
+  --color-info-soft: var(--color-status-info-bg);
   --color-accent-soft: var(--color-bg-accent-soft);
   --color-diff-add: var(--color-diff-added);
   --color-diff-remove: var(--color-diff-removed);
@@ -59,9 +72,7 @@
   --color-input: var(--color-border-strong);
   --color-ring: var(--color-bg-accent);
 
-  /* type scale: Tailwind's stock text-* sizes are re-pointed onto the token
-     scale so `text-sm` means the system's 12.5px, not Tailwind's 14px.
-     text-md is the 13.5px body size. */
+  /* Compact scale shared with static sites. */
   --text-2xs: var(--font-size-2xs);
   --text-2xs--line-height: 1.4;
   --text-xs: var(--font-size-xs);
@@ -82,13 +93,43 @@
   /* micro-label tracking (inline: the utility resolves the token at runtime) */
   --tracking-label: var(--tracking-label);
 
-  /* radius: precise. Controls 3px, containers square, overlays 6px. */
-  --radius-sm: var(--radius-control);
+  --default-transition-duration: var(--duration-base);
+  --default-transition-timing-function: var(--ease-glide);
+
+  /* Soft corners for labels, controls, grouped controls and overlays. */
+  --radius-sm: var(--radius-status);
   --radius-md: var(--radius-control);
-  --radius-lg: var(--radius-overlay);
+  --radius-lg: var(--radius-group);
   --radius-xl: var(--radius-overlay);
 }
 
 /* Tailwind's dark: variant follows the app's explicit theme attribute, not the
  * OS directly. Apps own the attribute (and may set it from the system preference). */
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@layer base {
+  body {
+    background-color: var(--color-bg-canvas);
+    color: var(--color-fg-default);
+    font-family: var(--font-family-sans);
+    font-size: var(--font-size-md);
+  }
+
+  /* Limit the duotone treatment to Phosphor's secondary paths. */
+  svg:is([data-family="phosphor"], [viewBox="0 0 256 256"]) [opacity="0.2"] {
+    opacity: 0.34;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-slot],
+  [data-slot] *,
+  [data-slot]::before,
+  [data-slot]::after,
+  [data-sonner-toast],
+  [data-sonner-toast] * {
+    transition: none;
+    animation: none;
+    scroll-behavior: auto;
+  }
+}

@@ -25,7 +25,7 @@ const PRODUCT = "rss2torznab"
 
 export function Mark() {
   // As a mask the vendored file takes the theme's ink, which an <img> could not give it.
-  return <span aria-hidden className="size-5 bg-ink" style={{ mask: `url("${mark}") center / contain no-repeat` }} />
+  return <span aria-hidden className="size-5 bg-current" style={{ mask: `url("${mark}") center / contain no-repeat` }} />
 }
 
 export function App() {
@@ -91,7 +91,7 @@ function Console({ onSignedOut }: { onSignedOut: () => void }) {
       nav={PAGES.map((p) => ({
         label: p.label,
         href: link(p.path),
-        icon: <p.icon aria-hidden className="size-4" />,
+        icon: <p.icon aria-hidden weight="duotone" className="size-4" />,
         count: counts[p.path],
         active: p === page,
       }))}
@@ -106,7 +106,7 @@ function Console({ onSignedOut }: { onSignedOut: () => void }) {
             </NativeSelect>
           </div>
           <div>
-            <Button variant="ghost" size="sm" className="-ml-2.5" onClick={signOut}>
+            <Button variant="ghost" size="sm" className="-ml-2.5 text-on-nav hover:bg-nav-selected hover:text-on-nav-selected focus-visible:ring-nav-selected" onClick={signOut}>
               Sign out
             </Button>
           </div>

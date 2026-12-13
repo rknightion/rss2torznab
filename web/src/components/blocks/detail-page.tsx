@@ -1,21 +1,17 @@
-import * as React from "react"
-
-import { cn } from "@/lib/utils"
+import type * as React from "react";
+import { cn } from "@/lib/utils";
 
 export interface DetailPageProps extends React.ComponentProps<"article"> {
-  /** Header row: back affordance, identifier, rolled-up StatusWord, and actions. */
-  header: React.ReactNode
-  /** Usually FactStrip; the caller owns fact semantics and values. */
-  facts?: React.ReactNode
-  /** Usually StageTrack; it is optional editorial lifecycle context. */
-  stage?: React.ReactNode
-  /** Detail sub-collection tabs. */
-  tabs?: React.ReactNode
-  /** Attention list, shown beside content on xl screens and above. */
-  aside?: React.ReactNode
+  /** Identity, status and primary action on a Deep teal background. */
+  header: React.ReactNode;
+  facts?: React.ReactNode;
+  stage?: React.ReactNode;
+  tabs?: React.ReactNode;
+  /** Supporting evidence, below the main content in a narrow pane. */
+  aside?: React.ReactNode;
 }
 
-/** Header, facts, optional lifecycle/tabs, content, and an optional attention aside. */
+/** Keep the record and its actions outside the panel that changes with each tab. */
 function DetailPage({
   header,
   facts,
@@ -27,19 +23,47 @@ function DetailPage({
   ...props
 }: DetailPageProps) {
   return (
-    <article data-slot="detail-page" className={cn("mx-auto w-full max-w-7xl", className)} {...props}>
-      <header data-slot="detail-page-header" className="border-b border-border bg-surface px-6 py-3">
+    <article
+      data-slot="detail-page"
+      className={cn(
+        "@container/record mx-auto grid w-full max-w-7xl gap-4 text-md text-ink",
+        className,
+      )}
+      {...props}
+    >
+      <header
+        data-slot="detail-page-header"
+        className="relative isolate overflow-hidden rounded-xl bg-nav px-4 py-5 text-on-nav @2xl/record:px-[4cqw]"
+      >
         {header}
       </header>
-      {facts ? <div data-slot="detail-page-facts">{facts}</div> : null}
-      {stage ? <div data-slot="detail-page-stage" className="border-b border-border bg-surface px-6 py-3">{stage}</div> : null}
-      {tabs ? <div data-slot="detail-page-tabs" className="border-b border-border bg-surface px-6">{tabs}</div> : null}
-      <div className={cn("grid", aside && "xl:grid-cols-[minmax(0,1fr)_280px]")}>
-        <div data-slot="detail-page-content" className="min-w-0 px-6 py-5">{children}</div>
-        {aside ? <aside data-slot="detail-page-aside" className="border-t border-border px-5 py-5 xl:border-t-0 xl:border-l">{aside}</aside> : null}
+      {facts && <div data-slot="detail-page-facts">{facts}</div>}
+      {stage && <div data-slot="detail-page-stage">{stage}</div>}
+      {tabs && (
+        <div data-slot="detail-page-tabs" className="border-b border-border">
+          {tabs}
+        </div>
+      )}
+      <div
+        className={cn(
+          "grid min-w-0 gap-4",
+          aside && "@3xl/record:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] @3xl/record:gap-10",
+        )}
+      >
+        <div data-slot="detail-page-content" className="min-w-0">
+          {children}
+        </div>
+        {aside && (
+          <aside
+            data-slot="detail-page-aside"
+            className="border-t border-border pt-4 @3xl/record:border-t-0 @3xl/record:border-l @3xl/record:pt-0 @3xl/record:pl-10"
+          >
+            {aside}
+          </aside>
+        )}
       </div>
     </article>
-  )
+  );
 }
 
-export { DetailPage }
+export { DetailPage };

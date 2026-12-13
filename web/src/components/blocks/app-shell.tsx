@@ -1,84 +1,82 @@
-import * as React from "react"
+"use client";
 
-import { cn } from "@/lib/utils"
-
-// The one shell every web console uses (docs/patterns/app-shell.md).
-// Fixed sidebar + one-row top bar + a content region that is the only thing
-// that scrolls. Copy into the app and wire real nav/data; the shapes below
-// are the contract, the sample values are not.
-//
-// The shell owns placement, spacing and hairlines. The app owns what goes in
-// each slot. A console that needs a search palette, an appearance control or a
-// session panel puts its own component in the matching slot rather than
-// wrapping or forking this block - a wrapper reproduces the sidebar geometry in
-// app code, which is what this block exists to prevent.
+import { ListIcon, StackIcon, XIcon } from "@phosphor-icons/react";
+import * as React from "react";
+import { cn } from "@/lib/utils";
 
 export interface AppShellNavItem {
-  label: string
-  href: string
-  icon?: React.ReactNode
-  count?: number
-  active?: boolean
+  label: string;
+  href: string;
+  icon?: React.ReactNode;
+  count?: number;
+  active?: boolean;
 }
 
-export interface AppShellSavedView {
-  label: string
-  href: string
-}
+export type AppShellSavedView = AppShellNavItem;
 
 export interface AppShellProps extends React.ComponentProps<"div"> {
-  /** Product mark, rendered ~20px in the brand row. */
-  mark?: React.ReactNode
-  productName: string
-  version?: string
-  /**
-   * Sidebar row directly under the brand row. Intended for a global search
-   * trigger carrying its own keyboard hint; the shell supplies only the
-   * position and horizontal padding.
-   */
-  search?: React.ReactNode
-  nav: AppShellNavItem[]
-  /** Micro-label above the nav. The word is the app's; the styling is not. */
-  navLabel?: string
-  savedViews?: AppShellSavedView[]
-  /** Micro-label above the saved views. */
-  savedViewsLabel?: string
-  /**
-   * Rows pinned to the sidebar's bottom edge, above `syncStatus`. Each direct
-   * child becomes one row, hairline-separated and padded by the shell - pass
-   * appearance controls, operator identity and sign-out here. Order is source
-   * order.
-   */
-  sidebarFooter?: React.ReactNode
-  /** The last pinned sidebar row - sync/health, mono. */
-  syncStatus?: React.ReactNode
-  /** Page title in the top bar. */
-  title: string
-  /** Mono breadcrumb/context beside the title. */
-  context?: string
-  /** Right side of the top bar: meta + actions. One accent button maximum. */
-  actions?: React.ReactNode
-  /**
-   * Fixed strip between the top bar and the scrolling content - a platform
-   * health banner, a section-tab strip, or both. It does not scroll with
-   * `children`, which is the whole reason it is a slot and not the first child
-   * of the content region.
-   */
-  subheader?: React.ReactNode
-  /** Renders pinned to the bottom edge when rows are selected. */
-  bulkBar?: React.ReactNode
+  /** Product artwork for a Deep teal background. */
+  mark?: React.ReactNode;
+  productName: string;
+  version?: string;
+  /** Global search trigger. Wire the same search to a keyboard shortcut. */
+  search?: React.ReactNode;
+  nav: AppShellNavItem[];
+  navLabel?: string;
+  savedViews?: AppShellSavedView[];
+  savedViewsLabel?: string;
+  sidebarFooter?: React.ReactNode;
+  syncStatus?: React.ReactNode;
+  /** Omit when the record supplies its own heading. */
+  title?: string;
+  /** Context for the working set, such as a saved view or parent collection. */
+  context?: string;
+  actions?: React.ReactNode;
+  /** Pinned below the title, above the scrolling workspace. */
+  subheader?: React.ReactNode;
+  bulkBar?: React.ReactNode;
 }
 
-const MICRO_LABEL =
-  "px-4 pb-1 font-mono text-2xs font-medium tracking-label text-ink-muted uppercase"
+function Links({ items, close }: { items: AppShellNavItem[]; close: () => void }) {
+  return (
+    <ul className="space-y-1">
+      {items.map((item) => (
+        <li key={item.href}>
+          <a
+            href={item.href}
+            onClick={close}
+            aria-current={item.active ? "page" : undefined}
+            className={cn(
+              "flex min-h-(--row-table) items-center gap-3 rounded-md px-3 py-1 font-medium wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-nav",
+              item.active
+                ? "bg-nav-selected font-semibold text-on-nav-selected"
+                : "hover:bg-on-nav/10",
+            )}
+          >
+            {item.icon && (
+              <span aria-hidden className="shrink-0">
+                {item.icon}
+              </span>
+            )}
+            {item.label}
+            {item.count !== undefined && (
+              <span className="ml-auto text-sm tabular-nums">{item.count}</span>
+            )}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
 
+/** Eclipse places the same destinations in a rail or a disclosure as the pane narrows. */
 export function AppShell({
   mark,
   productName,
   version,
   search,
   nav,
-  navLabel = "Views",
+  navLabel = "Sections",
   savedViews,
   savedViewsLabel = "Saved views",
   sidebarFooter,
@@ -92,114 +90,130 @@ export function AppShell({
   children,
   ...props
 }: AppShellProps) {
+  const [expanded, setExpanded] = React.useState(false);
+  const menu = React.useRef<HTMLButtonElement>(null);
+  const navigation = React.useId();
+  const close = () => {
+    if (!expanded) return;
+    setExpanded(false);
+    menu.current?.focus();
+  };
   return (
     <div
       data-slot="app-shell"
-      className={cn("flex h-screen overflow-hidden bg-canvas text-ink", className)}
+      className={cn("@container/shell h-dvh overflow-hidden bg-canvas text-md text-ink", className)}
       {...props}
     >
-      <aside className="flex w-[200px] shrink-0 flex-col border-r border-border bg-surface">
-        <div className="flex items-center gap-2 px-4 py-3">
-          {mark}
-          <span className="text-md font-semibold">{productName}</span>
-          {version ? (
-            <span className="ml-auto font-mono text-2xs text-ink-faint">{version}</span>
-          ) : null}
-        </div>
-        {search ? (
-          <div data-slot="app-shell-search" className="px-4 pb-2">
-            {search}
-          </div>
-        ) : null}
-        <nav className="flex-1 overflow-y-auto py-2">
-          <div className={MICRO_LABEL}>{navLabel}</div>
-          <ul>
-            {nav.map((item) => (
-              <li key={item.href}>
-                <a
-                  href={item.href}
-                  aria-current={item.active ? "page" : undefined}
-                  className={cn(
-                    "flex items-center gap-2 border-l-2 border-transparent px-4 py-1.5 text-sm text-ink-soft hover:bg-hover",
-                    item.active && "border-primary bg-selected text-ink"
-                  )}
-                >
-                  {item.icon}
-                  <span>{item.label}</span>
-                  {item.count !== undefined ? (
-                    <span className="ml-auto font-mono text-xs tabular-nums text-ink-muted">
-                      {item.count}
-                    </span>
-                  ) : null}
-                </a>
-              </li>
-            ))}
-          </ul>
-          {savedViews?.length ? (
-            <>
-              <div className={cn(MICRO_LABEL, "pt-4")}>{savedViewsLabel}</div>
-              <ul>
-                {savedViews.map((view) => (
-                  <li key={view.href}>
-                    <a
-                      href={view.href}
-                      className="block border-l-2 border-transparent px-4 py-1.5 text-sm text-ink-soft hover:bg-hover"
-                    >
-                      {view.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </>
-          ) : null}
-        </nav>
-        {sidebarFooter || syncStatus ? (
-          <div
-            data-slot="app-shell-sidebar-footer"
-            className="divide-y divide-border border-t border-border [&>*]:px-4 [&>*]:py-2"
+      <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] @4xl/shell:grid-cols-[15.25rem_minmax(0,1fr)] @4xl/shell:grid-rows-[auto_minmax(0,1fr)]">
+        <header className="flex min-h-13 items-center gap-3 border-b border-border px-4 py-1 text-ink-muted @4xl/shell:col-start-2 @4xl/shell:px-[3cqw]">
+          <button
+            ref={menu}
+            type="button"
+            aria-label="Navigation"
+            aria-expanded={expanded}
+            aria-controls={navigation}
+            className="grid size-9 shrink-0 place-items-center rounded-md hover:bg-hover focus-visible:outline-2 focus-visible:outline-ring @4xl/shell:hidden"
+            onClick={() => setExpanded(!expanded)}
           >
-            {sidebarFooter}
-            {syncStatus ? (
-              <div className="font-mono text-xs text-ink-muted">{syncStatus}</div>
-            ) : null}
-          </div>
-        ) : null}
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-3 border-b border-border bg-surface px-6 py-3">
-          <h1 className="text-lg font-semibold">{title}</h1>
-          {context ? (
-            <span className="font-mono text-xs text-ink-muted">{context}</span>
-          ) : null}
-          <div className="ml-auto flex items-center gap-3">{actions}</div>
+            {expanded ? (
+              <XIcon weight="bold" size={20} aria-hidden />
+            ) : (
+              <ListIcon weight="bold" size={20} aria-hidden />
+            )}
+          </button>
+          <StackIcon
+            weight="duotone"
+            size={20}
+            aria-hidden
+            className="hidden shrink-0 @4xl/shell:block"
+          />
+          <span className="font-medium wrap-anywhere">{context ?? productName}</span>
+          {search && (
+            <div data-slot="app-shell-search" className="ml-auto">
+              {search}
+            </div>
+          )}
         </header>
-
-        {subheader ? (
-          <div data-slot="app-shell-subheader" className="shrink-0">
-            {subheader}
+        <aside
+          id={navigation}
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && !event.defaultPrevented) close();
+          }}
+          className={cn(
+            "max-h-[55dvh] flex-col gap-3 overflow-y-auto bg-nav px-4 text-on-nav @4xl/shell:col-start-1 @4xl/shell:row-span-2 @4xl/shell:row-start-1 @4xl/shell:flex @4xl/shell:max-h-full",
+            expanded ? "flex" : "hidden",
+          )}
+        >
+          <div className="flex min-h-13 items-center gap-2 px-2">
+            {mark}
+            <span className="text-2xl font-bold tracking-tight wrap-anywhere">{productName}</span>
+            {version && <span className="ml-auto text-xs">{version}</span>}
           </div>
-        ) : null}
-
-        {/* The only scrolling region: the shell itself never moves. */}
-        <main className="min-h-0 flex-1 overflow-y-auto">{children}</main>
-
-        {bulkBar}
+          <nav aria-label={navLabel} className="flex-1 pb-3">
+            <div className="text-lg">
+              <Links items={nav} close={close} />
+            </div>
+            {savedViews?.length ? (
+              <details open className="mt-3 border-t border-on-nav/25">
+                <summary className="cursor-pointer px-3 py-3 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-on-nav">
+                  {savedViewsLabel}
+                </summary>
+                <Links items={savedViews} close={close} />
+              </details>
+            ) : null}
+          </nav>
+          {(sidebarFooter || syncStatus) && (
+            <div
+              data-slot="app-shell-sidebar-footer"
+              className="divide-y divide-on-nav/25 border-t border-on-nav/25 [&>*]:px-3 [&>*]:py-3"
+            >
+              {sidebarFooter}
+              {syncStatus && <div className="text-sm">{syncStatus}</div>}
+            </div>
+          )}
+        </aside>
+        <div className="row-start-3 flex min-h-0 flex-col overflow-y-auto @4xl/shell:col-start-2 @4xl/shell:row-start-2">
+          {(title || actions) && (
+            <div className="flex flex-wrap items-center gap-2 px-4 pt-3 @4xl/shell:px-[3cqw]">
+              {title && (
+                <h1 className="text-[clamp(1.75rem,3cqw,2.375rem)] leading-[1.15] font-bold tracking-tight wrap-anywhere">
+                  {title}
+                </h1>
+              )}
+              {actions && (
+                <div className="ml-auto flex flex-wrap items-center gap-2">{actions}</div>
+              )}
+            </div>
+          )}
+          {subheader && (
+            <div
+              data-slot="app-shell-subheader"
+              className="mt-3 shrink-0 px-4 @4xl/shell:px-[3cqw]"
+            >
+              {subheader}
+            </div>
+          )}
+          <main className="min-h-32 flex-1 overflow-y-auto px-4 py-3 @4xl/shell:px-[3cqw]">
+            {children}
+          </main>
+          {bulkBar}
+        </div>
       </div>
     </div>
-  )
+  );
 }
 
 export interface BulkActionBarProps extends React.ComponentProps<"div"> {
-  /** e.g. "3 devices selected" */
-  count: string
-  /** Plain-language consequence summary; say what is safe. */
-  consequence?: string
+  count: string;
+  consequence?: string;
+  safe?: string;
 }
 
+/** Keep the complete selection count and impact beside the action, including filtered-out rows. */
 export function BulkActionBar({
   count,
   consequence,
+  safe,
   className,
   children,
   ...props
@@ -208,14 +222,21 @@ export function BulkActionBar({
     <div
       data-slot="bulk-action-bar"
       className={cn(
-        "flex items-center gap-4 bg-inverse px-6 py-2.5 text-sm text-on-inverse",
-        className
+        "flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-hover px-4 py-3 text-md text-ink @4xl/shell:px-[3cqw]",
+        className,
       )}
       {...props}
     >
-      <span className="font-mono text-xs tabular-nums">{count}</span>
-      {consequence ? <span className="text-on-inverse/80">{consequence}</span> : null}
-      <div className="ml-auto flex items-center gap-2">{children}</div>
+      <span role="status" className="font-bold tabular-nums">
+        {count}
+      </span>
+      {(consequence || safe) && (
+        <span className="min-w-0 text-ink-soft">
+          {consequence}
+          {safe && <span className="block text-sm">{safe}</span>}
+        </span>
+      )}
+      <div className="ml-auto flex flex-wrap items-center gap-2">{children}</div>
     </div>
-  )
+  );
 }
