@@ -1,13 +1,12 @@
-import * as React from "react"
+import type * as React from "react";
 
-import { cn } from "@/lib/utils"
+import { cn } from "@/lib/utils";
 
 /**
  * Inline magnitude meter for table cells (outdated packages, queue depth).
  *
  * System rules (FOUNDATIONS.md):
- * - The track derives from ink via color-mix so it survives hover/selected
- *   row backgrounds. Never a fixed grey.
+ * - The tested track stays visible on hovered and selected rows.
  * - Zero renders as a dim figure with no track at all.
  * - The fill uses the warn colour, escalating to fail at `failAt`.
  */
@@ -18,31 +17,28 @@ function Meter({
   className,
   ...props
 }: React.ComponentProps<"span"> & {
-  value: number
-  max?: number
-  failAt?: number
+  value: number;
+  max?: number;
+  failAt?: number;
 }) {
   if (value <= 0) {
     return (
       <span data-slot="meter" className={cn("tabular-nums text-ink-muted", className)} {...props}>
         0
       </span>
-    )
+    );
   }
-  const pct = Math.min(100, Math.round((value / max) * 100))
-  const failed = value >= failAt
+  const pct = Math.min(100, Math.round((value / max) * 100));
+  const failed = value >= failAt;
   return (
     <span
       data-slot="meter"
       className={cn("inline-flex items-center justify-end gap-2", className)}
       {...props}
     >
-      <span
-        aria-hidden="true"
-        className="h-1 w-13 overflow-hidden rounded-full bg-[color-mix(in_oklab,var(--color-fg-default)_14%,var(--color-bg-surface))]"
-      >
+      <span aria-hidden="true" className="h-1.5 w-14 overflow-hidden rounded-full bg-track">
         <span
-          className={cn("block h-full", failed ? "bg-fail" : "bg-warn")}
+          className={cn("block h-full rounded-full", failed ? "bg-fail" : "bg-warn")}
           style={{ width: `${pct}%` }}
         />
       </span>
@@ -50,7 +46,7 @@ function Meter({
         {value}
       </span>
     </span>
-  )
+  );
 }
 
-export { Meter }
+export { Meter };

@@ -1,28 +1,20 @@
-import * as React from "react"
+import {
+  ArchiveIcon,
+  CheckCircleIcon,
+  ClockIcon,
+  HourglassSimpleIcon,
+  MinusCircleIcon,
+  PlayCircleIcon,
+  WarningIcon,
+  WarningOctagonIcon,
+} from "@phosphor-icons/react";
+import type * as React from "react";
+import { cn } from "@/lib/utils";
 
-import { cn } from "@/lib/utils"
+type Status = "ok" | "warn" | "fail" | "running" | "queued" | "retired" | "info";
 
-/**
- * Row status: shape + mono word + optional plain-language note.
- *
- * System rules (FOUNDATIONS.md, docs/patterns/list-page.md):
- * - Colour never carries meaning alone — the shape and the word do.
- * - One status per row; roll sub-statuses into the worst state.
- * - A non-OK status should say why in a note ("FileVault off").
- *
- * The vocabulary is closed and the glyphs are systematic, not decorative.
- * Filled shapes carry a verdict; the hollow twin of a filled shape carries
- * none. `running` is the only glyph implying motion.
- *
- *   ■ OK       ● FAIL      ◆ WARN      ▶ RUNNING
- *   □ RETIRED  ○ INFO      ◇ QUEUED
- *
- * Adding a status means adding it here, in both semantic token files, as a
- * `--color-<status>` utility alias in src/theme.css, and in the status rows of
- * tools/contrast_check.py. Without the alias the word renders uncoloured; with
- * no contrast row it ships unchecked.
- */
-const SHAPES = {
+/** @deprecated Plain-text fallback for legacy exports. Render StatusWord in interfaces. */
+const SHAPES: Record<Status, string> = {
   ok: "■",
   warn: "◆",
   fail: "●",
@@ -30,56 +22,101 @@ const SHAPES = {
   queued: "◇",
   retired: "□",
   info: "○",
-} as const
+};
 
-const WORDS = {
-  ok: "OK",
-  warn: "WARN",
-  fail: "FAIL",
-  running: "RUNNING",
-  queued: "QUEUED",
-  retired: "RETIRED",
-  info: "INFO",
-} as const
+const WORDS: Record<Status, string> = {
+  ok: "Success",
+  warn: "Warning",
+  fail: "Failure",
+  running: "Running",
+  queued: "Queued",
+  retired: "Retired",
+  info: "Information",
+};
 
-const TONES = {
-  ok: "text-ok",
-  warn: "text-warn",
-  fail: "text-fail",
-  running: "text-running",
-  queued: "text-queued",
+const icons = {
+  ok: CheckCircleIcon,
+  warn: WarningIcon,
+  fail: WarningOctagonIcon,
+  running: PlayCircleIcon,
+  queued: HourglassSimpleIcon,
+  retired: ArchiveIcon,
+  info: MinusCircleIcon,
+};
+
+const tones = {
+  ok: "bg-ok-soft text-ok",
+  warn: "bg-warn-soft text-warn",
+  fail: "bg-fail-soft text-fail",
+  running: "bg-running-soft text-running",
+  queued: "bg-queued-soft text-queued",
   retired: "text-retired",
   info: "text-info",
-} as const
+};
 
-type Status = keyof typeof SHAPES
-
+/**
+ * Give the reader a symbol, a visible verdict and an optional reason.
+ * A warning about age can sit next to the last known verdict.
+ */
 function StatusWord({
   status,
+  label = WORDS[status],
+  warning = "setup",
   note,
   layout = "inline",
+  quiet = false,
   className,
   ...props
 }: React.ComponentProps<"span"> & {
-  status: Status
-  note?: string
-  /** Keep status cells compact, or put their plain-language note on a second line. */
-  layout?: "inline" | "stacked"
+  status: Status;
+  /** Product wording such as "Compliant" or "Needs setup". */
+  label?: string;
+  /** Show a clock for an age warning. Other warnings use a triangle. */
+  warning?: "age" | "setup";
+  note?: string;
+  layout?: "inline" | "stacked";
+  /** Soften success in a list where most rows need no action. */
+  quiet?: boolean;
 }) {
+  const Icon = status === "warn" && warning === "age" ? ClockIcon : icons[status];
+  const subdued = quiet && status === "ok";
   return (
     <span
       data-slot="status-word"
+      data-status={status}
       data-layout={layout}
-      className={cn(layout === "stacked" ? "inline-flex flex-col gap-0.5" : "inline-flex items-baseline gap-2", className)}
+      className={cn(
+        "align-middle",
+        layout === "stacked"
+          ? "inline-flex flex-col items-start gap-1"
+          : "inline-flex items-center gap-2",
+        className,
+      )}
       {...props}
     >
-      <span className={cn("font-mono text-[11.5px] font-semibold tracking-[0.04em]", TONES[status])}>
-        {SHAPES[status]} {WORDS[status]}
+      <span
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-sm px-2 py-1 text-sm leading-[18px] font-semibold",
+          subdued ? "text-ink-muted" : tones[status],
+          !subdued &&
+            status !== "info" &&
+            status !== "retired" &&
+            "ring-1 ring-current/12 ring-inset",
+        )}
+      >
+        <Icon
+          aria-hidden="true"
+          data-family="phosphor"
+          weight="duotone"
+          size={17}
+          className="shrink-0"
+        />
+        {label}
       </span>
-      {note ? <span className={cn("text-ink-muted", layout === "stacked" ? "text-2xs leading-[1.2]" : "text-xs")}>{note}</span> : null}
+      {note ? <span className="text-sm text-ink-muted">{note}</span> : null}
     </span>
-  )
+  );
 }
 
-export { StatusWord }
-export type { Status as StatusWordStatus }
+export type { Status as StatusWordStatus };
+export { SHAPES as statusShapes, StatusWord, WORDS as statusWords };

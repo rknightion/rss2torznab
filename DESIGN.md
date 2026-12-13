@@ -1,67 +1,94 @@
 ---
 name: m7kni
-version: "0.1"
+version: "3.0"
 description: >-
-  Shared design system for every m7kni / rknightion product. Petrol accent, petrol-tinted
-  neutrals, compact operator density, precise 3px radius, Hanken Grotesk + JetBrains Mono,
-  Phosphor icons. Light default, first-class dark.
+  Orbit for m7kni. Space Grotesk, Deep teal navigation, mint selection and Marigold actions.
+  Compact lists, soft corners, Phosphor duotone icons and Glide motion.
 colors_light:
-  bg-canvas: "oklch(0.962 0.007 227)"
-  bg-surface: "oklch(0.982 0.004 227)"
-  bg-raised: "oklch(1 0 0)"
-  bg-hover: "oklch(0.945 0.009 227)"
-  bg-selected: "oklch(0.925 0.012 227)"
-  bg-track: "oklch(0.85 0.01 227)"
-  bg-inverse: "oklch(0.27 0.012 227)"
-  bg-accent: "#1d6a8a"
-  bg-accent-soft: "#e4eef4"
-  diff-added: "#dcefe2"
-  diff-removed: "#f4dfda"
-  fg-default: "oklch(0.24 0.012 227)"
-  fg-soft: "oklch(0.37 0.015 227)"
-  fg-muted: "oklch(0.5 0.018 227)"
-  fg-faint: "oklch(0.65 0.015 227)"
-  fg-on-accent: "oklch(1 0 0)"
-  border-default: "oklch(0.9 0.008 227)"
-  border-strong: "oklch(0.82 0.01 227)"
-  status-ok: "#237346"
-  status-warn: "#885d01"
-  status-fail: "#a83a2e"
-  status-running: "#1d6a8a"
-  status-queued: "#1d6a8a"
-  status-retired: "oklch(0.5 0.018 227)"
-  status-info: "oklch(0.5 0.018 227)"
-  accent-hover: "#175874"
+  bg-canvas: "#ffffff"
+  bg-surface: "#ffffff"
+  bg-raised: "#ffffff"
+  bg-hover: "#eef5f5"
+  bg-selected: "#d3f3ec"
+  bg-track: "#bbd5d4"
+  bg-inverse: "#003f40"
+  bg-accent: "#00645c"
+  bg-accent-soft: "#d3f3ec"
+  bg-action: "#ffbf47"
+  bg-nav: "#003f40"
+  bg-nav-selected: "#8cebd2"
+  fg-default: "#102e2e"
+  fg-soft: "#405860"
+  fg-muted: "#405d5d"
+  fg-faint: "#667f79"
+  fg-on-accent: "#ffffff"
+  fg-on-inverse: "#ffffff"
+  fg-on-action: "#332100"
+  fg-on-nav: "#ffffff"
+  fg-on-nav-selected: "#003532"
+  border-default: "#d0e2e2"
+  border-strong: "#667f79"
+  status-ok: "#155d3a"
+  status-ok-bg: "#e2f6ec"
+  status-warn: "#7c4304"
+  status-warn-bg: "#fff0d6"
+  status-fail: "#a02b21"
+  status-fail-bg: "#ffebe7"
+  status-running: "#005d5b"
+  status-running-bg: "#d8f5ef"
+  status-queued: "#005d5b"
+  status-queued-bg: "#d8f5ef"
+  status-retired: "#405860"
+  status-retired-bg: "#edf3f4"
+  status-info: "#405860"
+  status-info-bg: "#edf3f4"
+  diff-added: "#e2f6ec"
+  diff-removed: "#ffebe7"
+  accent-hover: "#004c50"
 colors_dark:
-  bg-canvas: "oklch(0.195 0.01 227)"
-  bg-surface: "oklch(0.225 0.011 227)"
-  bg-raised: "oklch(0.26 0.012 227)"
-  bg-hover: "oklch(0.245 0.012 227)"
-  bg-selected: "oklch(0.28 0.014 227)"
-  bg-track: "oklch(0.36 0.012 227)"
-  bg-inverse: "oklch(0.245 0.012 227)"
-  bg-accent: "#66aecb"
-  bg-accent-soft: "#1f2f38"
-  diff-added: "#1c3b29"
-  diff-removed: "#4d261f"
-  fg-default: "oklch(0.92 0.006 227)"
-  fg-soft: "oklch(0.8 0.01 227)"
-  fg-muted: "oklch(0.7 0.015 227)"
-  fg-faint: "oklch(0.55 0.015 227)"
-  fg-on-accent: "#0e161b"
-  border-default: "oklch(0.31 0.012 227)"
-  border-strong: "oklch(0.4 0.014 227)"
-  status-ok: "#5fae7f"
-  status-warn: "#c9a04a"
-  status-fail: "#d97b64"
-  status-running: "#66aecb"
-  status-queued: "#66aecb"
-  status-retired: "oklch(0.7 0.015 227)"
-  status-info: "oklch(0.7 0.015 227)"
-  accent-hover: "#7cbcd6"
+  bg-canvas: "#07191c"
+  bg-surface: "#10282b"
+  bg-raised: "#1b3439"
+  bg-hover: "#163335"
+  bg-selected: "#143d3d"
+  bg-track: "#335557"
+  bg-inverse: "#002e32"
+  bg-accent: "#65e6cb"
+  bg-accent-soft: "#143d3d"
+  bg-action: "#ffbf47"
+  bg-nav: "#002e32"
+  bg-nav-selected: "#8cebd2"
+  fg-default: "#f6fcf3"
+  fg-soft: "#d6efeb"
+  fg-muted: "#b4cdc8"
+  fg-faint: "#7b9993"
+  fg-on-accent: "#07191c"
+  fg-on-inverse: "#ffffff"
+  fg-on-action: "#332100"
+  fg-on-nav: "#ffffff"
+  fg-on-nav-selected: "#003532"
+  border-default: "#25484b"
+  border-strong: "#7b9993"
+  status-ok: "#94e6b4"
+  status-ok-bg: "#103e32"
+  status-warn: "#ffcf8a"
+  status-warn-bg: "#462f16"
+  status-fail: "#ffad9f"
+  status-fail-bg: "#4f2526"
+  status-running: "#8cebd2"
+  status-running-bg: "#113d3c"
+  status-queued: "#8cebd2"
+  status-queued-bg: "#113d3c"
+  status-retired: "#b4cdc8"
+  status-retired-bg: "#1b3439"
+  status-info: "#b4cdc8"
+  status-info-bg: "#1b3439"
+  diff-added: "#103e32"
+  diff-removed: "#4f2526"
+  accent-hover: "#8cebd2"
 typography:
-  sans: "Hanken Grotesk,system-ui,sans-serif"
-  mono: "JetBrains Mono,ui-monospace,monospace"
+  sans: "'Space Grotesk', system-ui, sans-serif"
+  mono: "'Space Grotesk', ui-monospace, monospace"
 space:
   1: "4px"
   2: "8px"
@@ -73,15 +100,17 @@ space:
   12: "48px"
   16: "64px"
 radius:
-  control: "3px"
-  container: "0px"
-  overlay: "6px"
+  status: "6px"
+  control: "8px"
+  group: "12px"
+  container: "16px"
+  overlay: "16px"
   full: "9999px"
 font_size:
-  2xs: "10px"
-  xs: "11px"
-  sm: "12.5px"
-  md: "13.5px"
+  2xs: "11px"
+  xs: "12px"
+  sm: "13px"
+  md: "14px"
   lg: "15px"
   xl: "18px"
   2xl: "24px"
@@ -96,65 +125,41 @@ duration:
   slow: "200ms"
 row:
   table: "36px"
+  quiet: "28px"
+  narrow: "44px"
+ease:
+  glide: "cubic-bezier(0.22, 0.74, 0.3, 1)"
+tracking:
+  label: "0.01em"
 ---
 
-## Overview
+# Orbit
 
-Quiet, dense, precise operator tooling. Data tables carry the product: inline meters, contextual
-status notes, saved views. Hairlines and rules over cards; one container level fewer than feels
-natural. Personality comes from the petrol-tinted neutrals, the precise radius, and mono machine
-text — never from decoration. Full rationale: FOUNDATIONS.md. Voice and glossary: docs/voice.md.
-
-## Colors
-
-Application code consumes semantic tokens only (`--color-*` from `@m7kni/tokens`); primitives are
-an implementation detail. Dark mode re-points the same names — no component knows a theme exists.
-The accent is the only colour that may mean "interactive". Status colours always pair with a shape
-and a word (■ OK, ◆ WARN, ● FAIL); colour never carries meaning alone. In-cell furniture (meter
-tracks, tick-lines) derives from ink via `color-mix(in oklab, var(--color-fg-default) 12-15%,
-var(--color-bg-surface))` so it survives hover/selected rows. `--color-fg-faint` is decorative and
-placeholder text only, never readable copy.
-
-## Typography
-
-Hanken Grotesk 400/500/600/700 for UI; JetBrains Mono 400/500/600 for machine text — hostnames,
-versions, counts, timestamps, IDs. Micro-labels are mono, uppercase, 0.13em tracking, 10-11px.
-Body 13.5px; table mono text 12.5px; stat figures 24px semibold. `tabular-nums` wherever digits
-align. No other families, no other weights.
+Read [Foundations](FOUNDATIONS.md) for the visual rules and [Adoption](docs/adoption.md)
+for setup. Use the generated values above through their semantic variables. Apply
+`data-theme="dark"` on the root to switch every surface, including overlays.
 
 ## Layout
 
-Fixed app shell: sidebar, top bar, stat strip and filters never scroll; the content region (usually
-a table) scrolls alone with sticky headers. Bulk-action bar pins to the bottom edge when rows are
-selected. Spacing on the 4px scale (4/8/12/16/20/24/32/48/64). Table rows 36px. Density is compact:
-these are operator screens.
+Eclipse gives consoles a Deep teal rail with visible sections, saved views and search.
+Use `AppShell` around a full-width `ListPage`, a stable `DetailPage` or a narrow `SettingsPage`.
+Keep one heading. Preserve the working set when returning from a record. Public sites and
+docs use horizontal navigation. Studio pairs a portrait with a first-person introduction.
 
-## Elevation & Depth
+## Type and colour
 
-Nearly flat. Surfaces separate by tint (canvas → surface → raised) and hairlines, not shadows.
-Shadows only for true overlays (menus, dialogs, toasts). No glassmorphism, no blur except overlay
-backdrops.
+Set Space Grotesk throughout. Use tabular figures for counts and sentence case for labels.
+Use mint for the current destination, Marigold with its dark ink for the main action and
+the teal accent for links on the workspace. Keep illustration inside a header. Use strong
+borders for controls and lighter rules between ordinary rows.
 
-## Shapes
+## States and interaction
 
-Radius: 3px controls, 0px containers, 6px overlays, full only for dots and avatars. The shape
-personality is precise — no rounded cards, no pill buttons.
+Give each `StatusWord` a symbol, a product label and a reason where needed. Keep the age
+of evidence separate from a verdict. Put an opaque surface under a status on artwork.
+Use Phosphor duotone with a 34% second shade and bold directional strokes. Give every
+icon-only control an accessible name.
 
-## Components
-
-Buttons: verb-first labels, 3px radius, one primary (accent fill) per view region. Tables: mono
-hostnames, inline meters with ink-derived tracks (zero renders as a dim 0, no empty track),
-status word + shape + optional note. Segmented filters, saved views in the sidebar, mono counts
-beside nav items. Icons: Phosphor regular, one set, 15-16px, never emoji.
-
-## Do's and Don'ts
-
-Do: light default with first-class dark · one accent used sparingly · rules over cards · dense
-tables with real information design · fast functional motion (120-200ms ease-out, reduced-motion
-collapses all) · sentence case · verb-first buttons.
-
-Don't: purple-cyan gradients or neon glows · glassmorphism as a default surface · Inter/Geist as an
-unchosen default · grey-bordered cards as the universal container · three-column icon-feature grids
-· centred hero + logo row marketing pages · identical sidebar/topbar/breadcrumb/card-grid shells ·
-emoji as icons · mixed icon sets · bounce or scale on hover · over-saturated accents · jade green
-or teal-cyan-on-dark accents · colour as the only carrier of meaning.
+Use `duration-base` and `ease-glide` for moving the selected tab. Keep content readable
+while it moves. Switch instantly under reduced motion. Show focus in both themes.
+Start destructive confirmation on Cancel and restore focus on close.

@@ -23,13 +23,11 @@ const ITEMS = [
 
 // Files outside the registry: fonts with their licences, the mark, and the rules agents read.
 const EXTRAS = {
-  "claude-design-seed/fonts.css": "web/src/fonts.css",
-  "claude-design-seed/fonts/OFL-hanken-grotesk.txt": "web/src/fonts/OFL-hanken-grotesk.txt",
-  "claude-design-seed/fonts/OFL-jetbrains-mono.txt": "web/src/fonts/OFL-jetbrains-mono.txt",
-  "claude-design-seed/fonts/hanken-grotesk-latin.woff2": "web/src/fonts/hanken-grotesk-latin.woff2",
-  "claude-design-seed/fonts/hanken-grotesk-latin-ext.woff2": "web/src/fonts/hanken-grotesk-latin-ext.woff2",
-  "claude-design-seed/fonts/jetbrains-mono-latin.woff2": "web/src/fonts/jetbrains-mono-latin.woff2",
-  "claude-design-seed/fonts/jetbrains-mono-latin-ext.woff2": "web/src/fonts/jetbrains-mono-latin-ext.woff2",
+  "packages/ui/src/fonts.css": "web/src/fonts.css",
+  "packages/ui/src/fonts/space-grotesk-LICENCE.txt": "web/src/fonts/space-grotesk-LICENCE.txt",
+  "packages/ui/src/fonts/space-grotesk-latin-ext.woff2": "web/src/fonts/space-grotesk-latin-ext.woff2",
+  "packages/ui/src/fonts/space-grotesk-latin.woff2": "web/src/fonts/space-grotesk-latin.woff2",
+  "packages/ui/src/fonts/space-grotesk-vietnamese.woff2": "web/src/fonts/space-grotesk-vietnamese.woff2",
   "brand/m7kni/mark-small.svg": "web/src/assets/mark.svg",
   "DESIGN.md": "DESIGN.md",
   ".claude/skills/design-system/SKILL.md": ".claude/skills/design-system/SKILL.md",
