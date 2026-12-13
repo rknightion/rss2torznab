@@ -28,13 +28,23 @@ export function ReleasePage({ id }: { id: string }) {
       <DetailPage
         className="max-w-none"
         header={
-          <div className="flex items-start gap-4">
-            <Button variant="ghost" size="icon-sm" aria-label="Back to releases" onClick={() => (window.history.length > 1 ? window.history.back() : (window.location.hash = link("releases")))}>
+          <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-4 @2xl/record:grid-cols-[auto_minmax(0,1fr)_auto]">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="text-on-nav hover:bg-nav-selected hover:text-on-nav-selected focus-visible:outline-solid focus-visible:outline-nav-selected"
+              aria-label="Back to releases"
+              onClick={() => (window.history.length > 1 ? window.history.back() : (window.location.hash = link("releases")))}
+            >
               <ArrowLeftIcon />
             </Button>
-            <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex flex-col gap-1">
               <h2 className="font-mono text-lg font-medium break-all">{r.title}</h2>
-              <StatusWord status={r.status.status} note={r.status.note} />
+              <StatusWord
+                className={r.status.note ? "self-start rounded-md bg-surface py-1 pr-2 pl-1" : "self-start"}
+                status={r.status.status}
+                note={r.status.note}
+              />
             </div>
             <TorrentButton data={data} onSettled={reload} />
           </div>
@@ -88,12 +98,15 @@ function TorrentButton({ data, onSettled }: { data: ReleaseDetail; onSettled: ()
   }
 
   return (
-    <div className="flex max-w-80 flex-col items-end gap-1">
-      <Button onClick={download} busy={busy} disabled={gone}>
+    <div className="col-span-full flex max-w-80 flex-col items-end justify-self-end gap-1 @2xl/record:col-span-1">
+      <Button className="focus-visible:outline-solid focus-visible:outline-nav-selected" onClick={download} busy={busy} disabled={gone}>
         {busy ? null : <DownloadSimpleIcon data-icon="inline-start" />}
         {busy ? "Waiting for the site" : "Download torrent"}
       </Button>
-      <p role={error ? "alert" : undefined} className={error ? "text-right text-xs text-fail" : "text-right text-xs text-ink-muted"}>
+      <p
+        role={error ? "alert" : undefined}
+        className={error ? "rounded-sm bg-fail-soft px-2 py-1 text-right text-xs text-fail" : "text-right text-xs text-on-nav"}
+      >
         {error || (gone ? "The site no longer has this torrent." : "Sends at most one request to the site, within its request gap.")}
       </p>
     </div>
