@@ -9,7 +9,7 @@ export function SettingsPage() {
     <div>
       <Section title="Indexer" aside="Add a Generic Torznab indexer with these values and your API key.">
         <FactStrip
-          className="border-y-0 lg:grid-cols-3"
+          className="border-y-0 lg:grid lg:grid-cols-3"
           facts={[
             { label: "URL", value: data.indexer.url },
             { label: "API path", value: data.indexer.api_path },
@@ -25,10 +25,10 @@ export function SettingsPage() {
       </p>
       {data.groups.map((g) => (
         <Section key={g.name} title={g.name}>
-          <DataTable columns={[{ label: "Setting", width: "w-64" }, { label: "Value" }]} minWidth="min-w-0">
+          <DataTable columns={[{ label: "Setting", width: "w-1/2 sm:w-64" }, { label: "Value" }]} minWidth="min-w-0">
             {g.settings.map((s) => (
               <Row key={s.key}>
-                <Cell className="font-mono text-ink-muted">{s.key}</Cell>
+                <Cell className="font-mono text-ink-muted wrap-anywhere whitespace-normal">{s.key}</Cell>
                 <Cell className="font-mono break-words whitespace-normal">{s.value}</Cell>
               </Row>
             ))}

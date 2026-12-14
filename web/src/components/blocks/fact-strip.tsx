@@ -29,14 +29,11 @@ function FactStrip({ facts, onCopyError, className, ...props }: FactStripProps) 
   return (
     <dl
       data-slot="fact-strip"
-      className={cn(
-        "grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-px overflow-hidden rounded-lg bg-border",
-        className,
-      )}
+      className={cn("flex flex-wrap gap-px overflow-hidden rounded-lg bg-border", className)}
       {...props}
     >
       {facts.map((fact) => (
-        <div key={fact.label} className="min-w-0 bg-hover px-4 py-3">
+        <div key={fact.label} className="min-w-0 flex-[1_1_11rem] bg-hover px-4 py-3">
           <dt className="text-sm font-medium text-ink-muted">{fact.label}</dt>
           <dd className="min-w-0">
             <button
