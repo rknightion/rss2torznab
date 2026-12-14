@@ -129,14 +129,14 @@ function explain(e: unknown): string {
   }
 }
 
-const PAIR = [{ label: "Field", width: "w-56" }, { label: "Value" }]
+const PAIR = [{ label: "Field", width: "w-1/2 sm:w-56" }, { label: "Value" }]
 
 function Pairs({ rows }: { rows: [string, React.ReactNode][] }) {
   return (
     <DataTable columns={PAIR} minWidth="min-w-0">
       {rows.map(([k, v]) => (
         <Row key={k}>
-          <Cell className="text-ink-muted">{k}</Cell>
+          <Cell className="text-ink-muted whitespace-normal">{k}</Cell>
           <Cell className="font-mono break-all whitespace-normal">{v}</Cell>
         </Row>
       ))}

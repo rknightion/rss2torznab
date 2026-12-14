@@ -1,14 +1,14 @@
 {
-  "commit": "542f30ba3b2557e3780831ccda8d067a4ec4d212",
+  "commit": "24fd69f95e965f02ca06fab8836c1b5f9f34ccc8",
   "files": {
     ".claude/skills/design-system/SKILL.md": "6fb2dd2d91feb1567fed4a3294d7b6d7326d5d6b1b1da242ecd87f3d568d6b10",
     "DESIGN.md": "d97edd5449430e8374615c5f05097726ea753345ce943cf7c87cf8790b6b6cae",
     "web/src/assets/mark.svg": "03a2bbf2ac79be32d61faa08d427bc92c58a203e4d338f9e783d241c8b55d3bc",
     "web/src/components/blocks/app-shell.tsx": "c40f36dd2d9420546969ce4860fbcaa86ebb7076a5fdb0754720dcce2281542e",
     "web/src/components/blocks/detail-page.tsx": "a4453a748444e9daecaf4991f52b06f67e009b332b80e3341287bb63d4b91990",
-    "web/src/components/blocks/fact-strip.tsx": "afdb64b567a699a7ecf3b15c88c38a77807dc612a7238fd161813ff9f5868fc5",
+    "web/src/components/blocks/fact-strip.tsx": "5af44c76beb5263cac0ed7fa9826c50c03599f811086d77abe477fdcb2aaa04b",
     "web/src/components/blocks/health-banner.tsx": "c7c69f7d3dd7bd069577cc352970f9b1224f57bd24a45b2902427b485abd3f7d",
-    "web/src/components/blocks/list-page.tsx": "0a7a1457f1ee3641e25e68627f548267b81108e5afa0f8a4954c68282a41d788",
+    "web/src/components/blocks/list-page.tsx": "e74e6759fc5fba428351dbe64bf4b4d3c170eac62ceb00d9b0446f4f72e1d331",
     "web/src/components/ui/button.tsx": "52dca13f2d72a50d19794ffc281aeb2843098bf0dadf18b423903171320c0131",
     "web/src/components/ui/checkbox.tsx": "cd95d587435dc224482e87fe5c8e2c871510c578c4ebd38ba99101719c39481a",
     "web/src/components/ui/fact-cell.tsx": "6832b47036a33d28e655759e12ef5cd0fd1b22099b4f1a433f664ba84663983c",

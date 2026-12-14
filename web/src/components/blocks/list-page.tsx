@@ -35,7 +35,7 @@ export interface CauseCell {
   href?: string;
 }
 
-const CELL = "min-w-0 px-4 py-3 text-left bg-canvas text-ink wrap-anywhere";
+const CELL = "min-w-0 flex-[1_1_15rem] px-4 py-3 text-left bg-canvas text-ink wrap-anywhere";
 const CELL_ACTION =
   "hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring";
 
@@ -98,10 +98,7 @@ export function StatStrip({
   return (
     <div
       data-slot="stat-strip"
-      className={cn(
-        "grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-px border-b border-border bg-border",
-        className,
-      )}
+      className={cn("flex flex-wrap gap-px border-b border-border bg-border", className)}
       {...props}
     >
       {stats.map((stat) =>

@@ -23,15 +23,15 @@ export function ActivityPage({ params, now }: { params: URLSearchParams; now: nu
       </FilterRow>
       <TabsContent value="gaps" className="flex min-h-0 flex-col">
         {d.gaps.length ? (
-          <DataTable fill columns={[{ label: "Feed" }, { label: "After id", width: "w-32", right: true }, { label: "Before id", width: "w-32", right: true }, { label: "Found", width: "w-36" }, { label: "Status", width: "w-96" }]}>
+          <DataTable fill minWidth="min-w-[44rem]" columns={[{ label: "Feed" }, { label: "After id", width: "w-28", right: true }, { label: "Before id", width: "w-28", right: true }, { label: "Found", width: "w-28" }, { label: "Status", width: "w-3/10" }]}>
             {d.gaps.map((g, i) => (
               <Row key={i}>
-                <Cell className="font-mono font-medium">{g.feed}</Cell>
+                <Cell className="font-mono font-medium" title={g.feed}>{g.feed}</Cell>
                 <Cell className="text-right font-mono text-xs tabular-nums">{g.from_id}</Cell>
                 <Cell className="text-right font-mono text-xs tabular-nums">{g.to_id}</Cell>
                 <TimeCell title={absolute(g.detected_at)}>{relative(g.detected_at, now)}</TimeCell>
-                <Cell>
-                  <StatusWord status="warn" note="Releases between these ids may be missing" />
+                <Cell className="whitespace-normal">
+                  <StatusWord className="flex-wrap" status="warn" note="Releases between these ids may be missing" />
                 </Cell>
               </Row>
             ))}
@@ -42,21 +42,21 @@ export function ActivityPage({ params, now }: { params: URLSearchParams; now: nu
       </TabsContent>
       <TabsContent value="imports" className="flex min-h-0 flex-col">
         {d.imports.length ? (
-          <DataTable fill columns={[{ label: "File" }, { label: "Lines", width: "w-24", right: true }, { label: "New", width: "w-24", right: true }, { label: "Duplicate", width: "w-24", right: true }, { label: "Rejected", width: "w-24", right: true }, { label: "Started", width: "w-32" }, { label: "Status", width: "w-72" }]}>
+          <DataTable fill columns={[{ label: "File" }, { label: "Lines", width: "w-24", right: true }, { label: "New", width: "w-24", right: true }, { label: "Duplicate", width: "w-24", right: true }, { label: "Rejected", width: "w-24", right: true }, { label: "Started", width: "w-32" }, { label: "Status", width: "w-1/5" }]}>
             {d.imports.map((r, i) => (
               <Row key={i}>
-                <Cell className="font-mono font-medium">{r.file}</Cell>
+                <Cell className="font-mono font-medium" title={r.file}>{r.file}</Cell>
                 {[r.lines, r.new, r.duplicate, r.rejected].map((n, j) => (
                   <Cell key={j} className="text-right font-mono text-xs tabular-nums">
                     {count(n)}
                   </Cell>
                 ))}
                 <TimeCell title={absolute(r.started_at)}>{relative(r.started_at, now)}</TimeCell>
-                <Cell>
+                <Cell className="whitespace-normal">
                   {!r.finished_at ? (
-                    <StatusWord status="info" note="Not finished, or still running" />
+                    <StatusWord className="flex-wrap" status="info" note="Not finished, or still running" />
                   ) : r.rejected ? (
-                    <StatusWord status="warn" note="Some rows were rejected" />
+                    <StatusWord className="flex-wrap" status="warn" note="Some rows were rejected" />
                   ) : (
                     <StatusWord status="ok" />
                   )}

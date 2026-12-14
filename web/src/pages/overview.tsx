@@ -24,24 +24,25 @@ export function OverviewPage({ status, now }: { status: Loaded<Status>; now: num
       />
       <Section title="Feeds">
         <DataTable
+          minWidth="min-w-[44rem]"
           columns={[
             { label: "Feed" },
-            { label: "Interval", width: "w-28" },
-            { label: "Items", width: "w-24", right: true },
-            { label: "Last poll", width: "w-32" },
-            { label: "Next poll", width: "w-32" },
-            { label: "Status", width: "w-96" },
+            { label: "Interval", width: "w-20" },
+            { label: "Items", width: "w-16", right: true },
+            { label: "Last poll", width: "w-28" },
+            { label: "Next poll", width: "w-24" },
+            { label: "Status", width: "w-3/10" },
           ]}
         >
           {s.feeds.map((f) => (
             <Row key={f.name}>
-              <Cell className="font-mono font-medium">{f.name}</Cell>
+              <Cell className="font-mono font-medium" title={f.name}>{f.name}</Cell>
               <Cell className="font-mono text-xs tabular-nums">{span(f.interval_seconds * 1000)}</Cell>
               <Cell className="text-right font-mono text-xs tabular-nums">{count(f.window)}</Cell>
               <TimeCell title={absolute(f.last_success_at)}>{relative(f.last_success_at, now)}</TimeCell>
               <TimeCell title={absolute(f.next_poll_at)}>{nextPoll(f.next_poll_at, s.gate.status.status === "fail", now)}</TimeCell>
-              <Cell title={f.status.note}>
-                <StatusWord status={f.status.status} note={f.status.note} />
+              <Cell className="whitespace-normal" title={f.status.note}>
+                <StatusWord className="flex-wrap" status={f.status.status} note={f.status.note} />
               </Cell>
             </Row>
           ))}
