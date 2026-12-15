@@ -15,10 +15,8 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
 
 ## Queue
 
-- The queue is open issues labelled `ready` (`gh issue list --state open --label ready`).
 - A charter selects among ready issues by kind, area, repo-local labels and priority (`p1` to `p3`).
   Never queue a `needs-triage` or `needs-owner` issue, or a Renovate Dependency Dashboard issue.
-- Only the root writes issues and labels, using `gh`. A lane returns the status and AC ticks it wants.
 - Name issues as `#N`.
 
 ## Credentials
