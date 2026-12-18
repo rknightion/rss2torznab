@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:f17bfa4486587c0d959128f65173bdf7f93bec87814d18c01e9dfd45c8f6d748 AS web
+FROM --platform=$BUILDPLATFORM node:26-bookworm-slim@sha256:7aca44a7e957ff8170d0ea1fcfdc4c5828cd31927abd829007d4e5b668ad207e AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --ignore-scripts --no-audit --no-fund
