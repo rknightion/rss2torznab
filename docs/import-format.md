@@ -1,3 +1,7 @@
+---
+description: The JSONL and CSV formats that rss2torznab import accepts to backfill the store, how rows are checked, rejected and resumed, and the export command.
+---
+
 # Import format
 
 `rss2torznab import <file>` backfills the store from a file. It reads JSONL or CSV, checks every
@@ -7,6 +11,8 @@ request to the tracker: it only reads the file and writes to the local SQLite st
 ```sh
 docker compose exec rss2torznab /rss2torznab import /data/import/backfill.jsonl
 ```
+
+Put the file under the data directory (the example Compose file mounts `./data` at `/data`). The container's root file system is read-only, and the rejects file is written next to the import file.
 
 Run it with `--config` or `RSS2TORZNAB_CONFIG` to name the config file (default
 `/config/config.yaml`). The config supplies the data directory, the category names and the title
@@ -25,8 +31,8 @@ text. Unknown fields are ignored.
 | `title` | yes | The title exactly as the tracker shows it. |
 | `published_at` | yes | When it was uploaded, RFC 3339, for example `2026-11-29T20:00:00Z`. |
 | `type` | yes | The tracker's type, for example `SD`, `HD720p`, `HD1080p`, `HD1080p Pack`. Torznab categories come from it. |
-| `size_bytes` or `size` | yes | Size in bytes (above 0), or text such as `4.14 GiB` or `766.39 MiB`. If both are given, `size_bytes` wins. Prowlarr drops items with no size, so a row without one is rejected. |
-| `category` | no | The tracker's category, as a name from `site.categories` or its numeric id. A name that is not in the config is kept as text with no id. |
+| `size_bytes` or `size` | yes | Size in bytes (above 0), or text such as `4.14 GiB` or `766.39 MiB`. If both are given, `size_bytes` wins. A row without a size is rejected. |
+| `category` | no | The tracker's category, as a name from `site.categories` (ignoring case) or its numeric id. A name that is not in the config is kept as text with no id. |
 | `uploader` | no | Uploader name; leave empty for anonymous. |
 | `info_url` | no | The tracker's page for the torrent, shown to people as a link. |
 | `tvdb_id` | no | A TVDB series id, a positive whole number. An id from an import is kept and never replaced by the Sonarr catalogue. |
