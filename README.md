@@ -20,6 +20,8 @@ indexer.
 It ships with a UNIT3D feed adapter (site-specific categories, types and title rules live in your
 config file). It does not crawl list, detail or search pages, and it does not call a tracker API.
 
+Full documentation is published at [m7kni.io/rss2torznab](https://m7kni.io/rss2torznab/).
+
 ## How it works
 
 ```mermaid
@@ -98,11 +100,10 @@ Multi-arch (`linux/amd64`, `linux/arm64`) signed distroless images are published
 ## Web interface
 
 Open the server's address in a browser (uncomment `ports` in the compose file, or put it behind a
-reverse proxy; a path prefix the proxy strips is fine) and sign in with `api_key`. A session lasts
-30 days in an HttpOnly cookie, survives a restart, and ends for everyone when `api_key` changes. Use HTTPS outside a trusted
-network: over plain HTTP the key is sent in the clear when you sign in. The interface reads the store
-and configuration. The only thing in it that can send a request to the site is **Download torrent**,
-which uses the same spacing and blocks as any other grab.
+reverse proxy) and sign in with `api_key`. Use HTTPS outside a trusted network: over plain HTTP the
+key is sent in the clear when you sign in. The interface is read-only apart from **Download
+torrent**, which uses the same spacing and blocks as any other grab. See
+[Web interface](docs/web-interface.md) for each page.
 
 ## Commands
 
@@ -117,7 +118,15 @@ which uses the same spacing and blocks as any other grab.
 
 ## Documentation
 
+The pages below are published at [m7kni.io/rss2torznab](https://m7kni.io/rss2torznab/).
+
+- [Getting started](docs/getting-started.md) - install the container, write the configuration and check the first poll.
+- [Connect Prowlarr and Sonarr](docs/connecting-prowlarr-and-sonarr.md) - the indexer, the Sonarr catalogue and qBittorrent renaming.
+- [How titles are normalised](docs/title-normalisation.md) - from house-style titles to scene-style names.
+- [Web interface](docs/web-interface.md) - what each page shows.
+- [Operations](docs/operations.md) and [Troubleshooting](docs/troubleshooting.md) - running the service and fixing problems.
 - [Configuration](docs/configuration.md) - YAML keys, environment overrides, rate-limit floors and optional integrations.
+- [Torznab API](docs/torznab-api.md) - endpoints, parameters, replies and the health report.
 - [Import format](docs/import-format.md) - JSONL and CSV schemas for offline history imports.
 - [Telemetry](docs/telemetry.md) - Weaver-generated OpenTelemetry metrics, spans and attributes.
 
