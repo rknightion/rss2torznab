@@ -1,5 +1,7 @@
 ---
 description: Match what you see in rss2torznab - a stopped container, no stored releases, a refused key, paused requests, failed grabs or raw titles - to its cause and fix.
+kind: guide
+reader: operator
 ---
 
 # Troubleshooting

@@ -1,5 +1,7 @@
 ---
 description: Reference for the rss2torznab Torznab endpoint, its search parameters, result items, error codes, download proxy replies and the health report.
+kind: reference
+reader: integrator
 ---
 
 # Torznab API

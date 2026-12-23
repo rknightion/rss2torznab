@@ -1,5 +1,7 @@
 ---
 description: Sign in to the rss2torznab web interface and read feed status, stored releases, parsed titles, the Sonarr catalogue, gaps, backups and the running settings.
+kind: reference
+reader: operator
 ---
 
 # Web interface

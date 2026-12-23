@@ -1,5 +1,7 @@
 ---
 description: Install rss2torznab from its container image, write the configuration for your site, start it and confirm that the first feed poll has stored releases.
+kind: guide
+reader: operator
 ---
 
 # Getting started

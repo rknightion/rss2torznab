@@ -1,5 +1,7 @@
 ---
 description: Run rss2torznab day to day - the command line, how requests to the site are limited, backups and restore, logs, health checks and what to monitor.
+kind: guide
+reader: operator
 ---
 
 # Operations

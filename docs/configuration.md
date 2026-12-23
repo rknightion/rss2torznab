@@ -1,5 +1,7 @@
 ---
 description: Every rss2torznab configuration key with its default and rule, how environment variables and secret files override the YAML file, and the request-rate floors.
+kind: reference
+reader: operator
 ---
 
 # Configuration
