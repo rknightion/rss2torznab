@@ -98,10 +98,11 @@ Set `otlp.endpoint` to send metrics and traces over OTLP/HTTP. Metrics are pushe
 
 These signals say most about the health of the service:
 
-- `rss2torznab.feed.last_success_age` rises past a few intervals when a feed has stopped polling.
+- `io.m7kni.exporter.collector.last_success.timestamp` falls more than a few intervals behind the clock when a feed or the catalogue has stopped succeeding. `io.m7kni.exporter.collector.name` is the feed name, or `sonarr_catalogue`. A feed with no series has never succeeded.
+- `io.m7kni.exporter.collector.errors` counts failures by `error.type`, and `io.m7kni.exporter.collector.duration` times every collection.
 - `rss2torznab.gate.blocked` is above 0 while the site gate is blocked.
 - `rss2torznab.polls` by `rss2torznab.poll.result` shows the cause of failed polls, and `rss2torznab.gaps` counts gaps.
 - `rss2torznab.downloads` by `rss2torznab.download.result` shows how grabs end.
 - `rss2torznab.normalise.fallback` counts titles served raw.
 
-The container health check and `/health` answer 200 even when a feed is stale or the gate is blocked, on purpose. Alert on the feed age and the gate state instead.
+The container health check and `/health` answer 200 even when a feed is stale or the gate is blocked, on purpose. Alert on the last success time and the gate state instead.

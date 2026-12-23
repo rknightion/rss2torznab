@@ -2,6 +2,30 @@
 
 package semconv
 
+// IoM7kniExporterCollectorDuration is the histogram io.m7kni.exporter.collector.duration: Time one collection took, whether it succeeded or failed.
+// Attributes: error.type, io.m7kni.exporter.collector.name.
+const (
+	IoM7kniExporterCollectorDurationName        = "io.m7kni.exporter.collector.duration"
+	IoM7kniExporterCollectorDurationUnit        = "s"
+	IoM7kniExporterCollectorDurationDescription = "Time one collection took, whether it succeeded or failed."
+)
+
+// IoM7kniExporterCollectorErrors is the counter io.m7kni.exporter.collector.errors: Errors a collector met, including those that did not fail the whole collection.
+// Attributes: error.type, io.m7kni.exporter.collector.name.
+const (
+	IoM7kniExporterCollectorErrorsName        = "io.m7kni.exporter.collector.errors"
+	IoM7kniExporterCollectorErrorsUnit        = "{error}"
+	IoM7kniExporterCollectorErrorsDescription = "Errors a collector met, including those that did not fail the whole collection."
+)
+
+// IoM7kniExporterCollectorLastSuccessTimestamp is the gauge io.m7kni.exporter.collector.last_success.timestamp: Unix time at which the collector last finished a collection without failing.
+// Attributes: io.m7kni.exporter.collector.name.
+const (
+	IoM7kniExporterCollectorLastSuccessTimestampName        = "io.m7kni.exporter.collector.last_success.timestamp"
+	IoM7kniExporterCollectorLastSuccessTimestampUnit        = "s"
+	IoM7kniExporterCollectorLastSuccessTimestampDescription = "Unix time at which the collector last finished a collection without failing."
+)
+
 // CatalogueSeries is the gauge rss2torznab.catalogue.series: Series in the Sonarr catalogue.
 const (
 	CatalogueSeriesName        = "rss2torznab.catalogue.series"
@@ -17,16 +41,8 @@ const (
 	DownloadsDescription = "Torrent download requests by result."
 )
 
-// FeedLastSuccessAge is the gauge rss2torznab.feed.last_success_age: Seconds since the last good poll of a feed.
-// Attributes: rss2torznab.feed.name.
-const (
-	FeedLastSuccessAgeName        = "rss2torznab.feed.last_success_age"
-	FeedLastSuccessAgeUnit        = "s"
-	FeedLastSuccessAgeDescription = "Seconds since the last good poll of a feed."
-)
-
 // FeedWindow is the gauge rss2torznab.feed.window: Hours of uploads one feed reply spans.
-// Attributes: rss2torznab.feed.name.
+// Attributes: io.m7kni.exporter.collector.name.
 const (
 	FeedWindowName        = "rss2torznab.feed.window"
 	FeedWindowUnit        = "h"
@@ -34,7 +50,7 @@ const (
 )
 
 // Gaps is the counter rss2torznab.gaps: Polls whose reply did not overlap the previous one, so uploads may have been missed.
-// Attributes: rss2torznab.feed.name.
+// Attributes: io.m7kni.exporter.collector.name.
 const (
 	GapsName        = "rss2torznab.gaps"
 	GapsUnit        = "{gap}"
@@ -57,7 +73,7 @@ const (
 )
 
 // Items is the counter rss2torznab.items: Feed items by what storing them did.
-// Attributes: rss2torznab.feed.item.outcome, rss2torznab.feed.name.
+// Attributes: io.m7kni.exporter.collector.name, rss2torznab.feed.item.outcome.
 const (
 	ItemsName        = "rss2torznab.items"
 	ItemsUnit        = "{item}"
@@ -80,7 +96,7 @@ const (
 )
 
 // Polls is the counter rss2torznab.polls: Feed poll attempts by result.
-// Attributes: rss2torznab.feed.name, rss2torznab.poll.result.
+// Attributes: io.m7kni.exporter.collector.name, rss2torznab.poll.result.
 const (
 	PollsName        = "rss2torznab.polls"
 	PollsUnit        = "{poll}"

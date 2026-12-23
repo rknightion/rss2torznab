@@ -1,0 +1,10 @@
+# Names defined in the shared exporter registry, pinned in manifest.yaml. Every exporter uses them to
+# report on its own collectors. Here the collectors are the feed pollers, named as their feeds, and
+# the Sonarr catalogue refresh (sonarr_catalogue).
+imports:
+  metrics:
+    - io.m7kni.exporter.collector.last_success.timestamp
+    - io.m7kni.exporter.collector.duration
+    - io.m7kni.exporter.collector.errors
+  attribute_groups:
+    - registry.io.m7kni.exporter

@@ -6,6 +6,9 @@ package semconv
 
 import "go.opentelemetry.io/otel/attribute"
 
+// IoM7kniExporterCollectorNameKey is io.m7kni.exporter.collector.name: Name of the collector, the unit inside the exporter that fetches one area.
+const IoM7kniExporterCollectorNameKey = attribute.Key("io.m7kni.exporter.collector.name")
+
 // CatalogueMatchedReleasesKey is rss2torznab.catalogue.matched_releases: Stored releases a catalogue refresh matched to a series.
 const CatalogueMatchedReleasesKey = attribute.Key("rss2torznab.catalogue.matched_releases")
 
@@ -62,9 +65,6 @@ var (
 
 // FeedItemsKey is rss2torznab.feed.items: Items in one feed reply.
 const FeedItemsKey = attribute.Key("rss2torznab.feed.items")
-
-// FeedNameKey is rss2torznab.feed.name: The configured name of the feed being polled.
-const FeedNameKey = attribute.Key("rss2torznab.feed.name")
 
 // FeedNewItemsKey is rss2torznab.feed.new_items: Items in one feed reply that were new releases.
 const FeedNewItemsKey = attribute.Key("rss2torznab.feed.new_items")

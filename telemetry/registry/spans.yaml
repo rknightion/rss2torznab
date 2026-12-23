@@ -5,7 +5,7 @@ groups:
     stability: development
     brief: "One feed poll: the write-ahead state save, the tracker request and storing the reply. A root span."
     attributes:
-      - ref: rss2torznab.feed.name
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: rss2torznab.poll.result
         requirement_level: required

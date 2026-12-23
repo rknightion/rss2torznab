@@ -13,17 +13,19 @@ attribute below is a bounded enum or a configured low-cardinality name, so each 
 
 | Metric | Instrument | Unit | Attributes | Description |
 | --- | --- | --- | --- | --- |
+| `io.m7kni.exporter.collector.duration` | histogram | `s` | `error.type`, `io.m7kni.exporter.collector.name` | Time one collection took, whether it succeeded or failed. |
+| `io.m7kni.exporter.collector.errors` | counter | `{error}` | `error.type`, `io.m7kni.exporter.collector.name` | Errors a collector met, including those that did not fail the whole collection. |
+| `io.m7kni.exporter.collector.last_success.timestamp` | gauge | `s` | `io.m7kni.exporter.collector.name` | Unix time at which the collector last finished a collection without failing. |
 | `rss2torznab.catalogue.series` | gauge | `{series}` |  | Series in the Sonarr catalogue. |
 | `rss2torznab.downloads` | counter | `{download}` | `rss2torznab.download.result` | Torrent download requests by result. |
-| `rss2torznab.feed.last_success_age` | gauge | `s` | `rss2torznab.feed.name` | Seconds since the last good poll of a feed. |
-| `rss2torznab.feed.window` | gauge | `h` | `rss2torznab.feed.name` | Hours of uploads one feed reply spans. |
-| `rss2torznab.gaps` | counter | `{gap}` | `rss2torznab.feed.name` | Polls whose reply did not overlap the previous one, so uploads may have been missed. |
+| `rss2torznab.feed.window` | gauge | `h` | `io.m7kni.exporter.collector.name` | Hours of uploads one feed reply spans. |
+| `rss2torznab.gaps` | counter | `{gap}` | `io.m7kni.exporter.collector.name` | Polls whose reply did not overlap the previous one, so uploads may have been missed. |
 | `rss2torznab.gate.blocked` | gauge | `s` |  | Seconds until the tracker gate unblocks; 0 when it is open. |
 | `rss2torznab.gate.wait.duration` | histogram | `s` | `rss2torznab.tracker.purpose` | Time a tracker request waited at the gate before it was sent. |
-| `rss2torznab.items` | counter | `{item}` | `rss2torznab.feed.item.outcome`, `rss2torznab.feed.name` | Feed items by what storing them did. |
+| `rss2torznab.items` | counter | `{item}` | `io.m7kni.exporter.collector.name`, `rss2torznab.feed.item.outcome` | Feed items by what storing them did. |
 | `rss2torznab.normalise.defaulted` | counter | `{title}` | `rss2torznab.normalise.field` | Rendered titles with a field filled by default, counted per field. |
 | `rss2torznab.normalise.fallback` | counter | `{title}` |  | Titles served raw because the normaliser could not place them. |
-| `rss2torznab.polls` | counter | `{poll}` | `rss2torznab.feed.name`, `rss2torznab.poll.result` | Feed poll attempts by result. |
+| `rss2torznab.polls` | counter | `{poll}` | `io.m7kni.exporter.collector.name`, `rss2torznab.poll.result` | Feed poll attempts by result. |
 | `rss2torznab.releases` | gauge | `{release}` |  | Releases in the store. |
 | `rss2torznab.renames` | counter | `{torrent}` | `rss2torznab.rename.result` | Grabbed torrents to rename in qBittorrent, by how that ended. |
 | `rss2torznab.torznab.queries` | counter | `{query}` | `rss2torznab.torznab.function`, `rss2torznab.torznab.result` | Torznab queries by function and result. |
@@ -47,8 +49,8 @@ One feed poll: the write-ahead state save, the tracker request and storing the r
 
 | Attribute | Requirement |
 | --- | --- |
+| `io.m7kni.exporter.collector.name` | required |
 | `rss2torznab.feed.items` | recommended |
-| `rss2torznab.feed.name` | required |
 | `rss2torznab.feed.new_items` | recommended |
 | `rss2torznab.poll.result` | required |
 
@@ -100,6 +102,11 @@ One request to the tracker through the client: the gate wait and the HTTP exchan
 
 ## Attributes
 
+### `io.m7kni.exporter.collector.name`
+
+Name of the collector, the unit inside the exporter that fetches one area.
+Type `string`, for example `devices`.
+
 ### `rss2torznab.catalogue.matched_releases`
 
 Stored releases a catalogue refresh matched to a series.
@@ -145,11 +152,6 @@ What storing one feed item did.
 
 Items in one feed reply.
 Type `int`, for example `50`.
-
-### `rss2torznab.feed.name`
-
-The configured name of the feed being polled.
-Type `string`, for example `latest`.
 
 ### `rss2torznab.feed.new_items`
 

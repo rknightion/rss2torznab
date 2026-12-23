@@ -56,6 +56,17 @@ func TestFloorsFailWithKeyName(t *testing.T) {
 	}
 }
 
+func TestCatalogueCollectorNameIsNotAFeedName(t *testing.T) {
+	y := strings.Replace(validYAML, "{name: latest, id: 1}", "{name: sonarr_catalogue, id: 1}", 1)
+	if _, err := Parse([]byte(y), envOf(nil), "v1"); err != nil {
+		t.Fatalf("without Sonarr the name is free: %v", err)
+	}
+	_, err := Parse([]byte(y+"sonarr:\n  url: http://sonarr.example.invalid\n  api_key: PLACEHOLDERKEY\n"), envOf(nil), "v1")
+	if err == nil || !strings.Contains(err.Error(), "feeds[0].name") {
+		t.Fatalf("got %v, want an error naming feeds[0].name", err)
+	}
+}
+
 func TestSiteTypesValidation(t *testing.T) {
 	const block = "  types:\n    - {name: SD, category: 5030}\n    - {name: HD, category: 5040}\n"
 	if !strings.Contains(validYAML, block) {

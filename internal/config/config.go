@@ -21,6 +21,10 @@ import (
 	"go.yaml.in/yaml/v4"
 )
 
+// CatalogueCollectorName is the collector name of the Sonarr catalogue refresh in telemetry. A feed
+// is a collector under its own name, so no feed may take this one while Sonarr is configured.
+const CatalogueCollectorName = "sonarr_catalogue"
+
 // EnvPrefix starts every environment override.
 const EnvPrefix = "RSS2TORZNAB_"
 
@@ -383,6 +387,9 @@ func (c *Config) validate() error {
 			bad(k+".name", "required and unique")
 		}
 		seen[f.Name] = true
+		if f.Name == CatalogueCollectorName && c.Sonarr.URL != "" {
+			bad(k+".name", "%q names the catalogue refresh in telemetry; choose another", CatalogueCollectorName)
+		}
 		if f.ID <= 0 {
 			bad(k+".id", "required")
 		}

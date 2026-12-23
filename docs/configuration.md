@@ -54,7 +54,7 @@ A value below a floor, or a required key that is missing, stops start-up with an
 
 | Key | Default | Rule |
 | --- | --- | --- |
-| `name` | required | Unique. Used in logs, metrics and the web interface. |
+| `name` | required | Unique. Used in logs, metrics and the web interface. With `sonarr.url` set it cannot be `sonarr_catalogue`, which names the catalogue refresh in metrics. |
 | `id` | required | A positive whole number: the feed id in your site's RSS address. |
 | `interval` | `2h` | At least `30m`. About how often the feed is polled. |
 | `jitter` | `10m` | Each poll is moved earlier or later by up to this much. `interval` minus `jitter` must stay at least `30m`. `0s` turns jitter off. |

@@ -20,6 +20,7 @@ import (
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/ratelimit"
 	"github.com/rknightion/rss2torznab/internal/store"
+	"github.com/rknightion/rss2torznab/internal/telemetry"
 	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
 	"github.com/rknightion/rss2torznab/internal/tracker"
 )
@@ -84,7 +85,8 @@ type Poller struct {
 	items     metric.Int64Counter
 	gaps      metric.Int64Counter
 	windowHrs metric.Float64Gauge
-	age       metric.Float64ObservableGauge
+	collector *telemetry.Collector
+	began     time.Time // start of the poll in progress, for its duration
 }
 
 // New builds a poller. Instruments come from the global meter provider, a no-op until serve
@@ -104,15 +106,22 @@ func New(cfg Config) *Poller {
 	p.items, _ = m.Int64Counter(semconv.ItemsName, metric.WithUnit(semconv.ItemsUnit), metric.WithDescription(semconv.ItemsDescription))
 	p.gaps, _ = m.Int64Counter(semconv.GapsName, metric.WithUnit(semconv.GapsUnit), metric.WithDescription(semconv.GapsDescription))
 	p.windowHrs, _ = m.Float64Gauge(semconv.FeedWindowName, metric.WithUnit(semconv.FeedWindowUnit), metric.WithDescription(semconv.FeedWindowDescription))
-	p.age, _ = m.Float64ObservableGauge(semconv.FeedLastSuccessAgeName, metric.WithUnit(semconv.FeedLastSuccessAgeUnit), metric.WithDescription(semconv.FeedLastSuccessAgeDescription))
+	p.collector = telemetry.NewCollector(cfg.Feed.Name)
 	return p
 }
 
-func (p *Poller) feedAttr() attribute.KeyValue { return semconv.FeedNameKey.String(p.cfg.Feed.Name) }
+func (p *Poller) feedAttr() attribute.KeyValue {
+	return semconv.IoM7kniExporterCollectorNameKey.String(p.cfg.Feed.Name)
+}
 
-// counted records how a poll ended, on the polls counter and on the poll's span.
+// counted records how a poll ended: on the polls counter, as one collection and on the poll's span.
 func (p *Poller) counted(ctx context.Context, result attribute.KeyValue) {
 	p.polls.Add(ctx, 1, metric.WithAttributes(p.feedAttr(), result))
+	errorType := ""
+	if result != semconv.PollResultOk {
+		errorType = result.Value.AsString()
+	}
+	p.collector.Done(ctx, p.clk.Now().Sub(p.began), errorType)
 	span := trace.SpanFromContext(ctx)
 	span.SetAttributes(result)
 	if result != semconv.PollResultOk {
@@ -165,6 +174,12 @@ func (p *Poller) setLastSuccess(t time.Time) {
 	p.mu.Unlock()
 }
 
+func (p *Poller) lastSuccess() time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.last
+}
+
 // Run polls until ctx is done and returns nil, or until the tracker rejects the credentials and it
 // returns *tracker.ErrAuthFailed (the gate stays latched until the config changes and the process
 // restarts). A poll in flight when ctx is cancelled has ShutdownGrace to finish.
@@ -175,17 +190,7 @@ func (p *Poller) Run(ctx context.Context) error {
 		return err
 	}
 	p.setLastSuccess(st.LastSuccessAt)
-	if reg, err := otel.Meter("github.com/rknightion/rss2torznab/internal/poller").RegisterCallback(func(_ context.Context, o metric.Observer) error {
-		p.mu.Lock()
-		last := p.last
-		p.mu.Unlock()
-		if !last.IsZero() {
-			o.ObserveFloat64(p.age, p.clk.Now().Sub(last).Seconds(), metric.WithAttributes(p.feedAttr()))
-		}
-		return nil
-	}, p.age); err == nil {
-		defer func() { _ = reg.Unregister() }()
-	}
+	defer p.collector.ReportLastSuccess(p.lastSuccess)()
 
 	start := p.firstStart(st, p.clk.Now())
 	for {
@@ -226,6 +231,7 @@ func (p *Poller) requestContext(parent context.Context) (context.Context, func()
 func (p *Poller) poll(ctx context.Context, st store.FeedState) (store.FeedState, error) {
 	ctx, span := p.tracer.Start(ctx, semconv.FeedPollSpan, trace.WithNewRoot(), trace.WithAttributes(p.feedAttr()))
 	defer span.End()
+	p.began = p.clk.Now()
 	sctx := context.WithoutCancel(ctx)
 	feed := p.cfg.Feed.Name
 	now := p.clk.Now()
@@ -329,6 +335,7 @@ func (p *Poller) fail(ctx context.Context, st store.FeedState, status string, bl
 func (p *Poller) save(ctx context.Context, st store.FeedState) {
 	if err := p.cfg.Store.SaveFeedState(ctx, st); err != nil {
 		p.log.ErrorContext(ctx, "feed state not saved", "feed", p.cfg.Feed.Name, "err", err)
+		p.collector.Error(ctx, semconv.PollResultStoreError.Value.AsString())
 	}
 }
 
@@ -356,6 +363,7 @@ func (p *Poller) succeed(ctx context.Context, st store.FeedState, meta adapter.F
 		gap.Feed, gap.DetectedAt = feed, now
 		if err := p.cfg.Store.AddGap(ctx, gap); err != nil {
 			p.log.ErrorContext(ctx, "gap not stored", "feed", feed, "err", err)
+			p.collector.Error(ctx, semconv.PollResultStoreError.Value.AsString())
 		}
 		p.gaps.Add(ctx, 1, metric.WithAttributes(p.feedAttr()))
 		p.log.WarnContext(ctx, "possible gap: this poll shares no item with the previous one",
