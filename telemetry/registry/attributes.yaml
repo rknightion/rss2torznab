@@ -3,11 +3,6 @@ groups:
     type: attribute_group
     brief: Attributes rss2torznab records on its own metrics and spans.
     attributes:
-      - id: rss2torznab.feed.name
-        type: string
-        stability: development
-        brief: The configured name of the feed being polled.
-        examples: ["latest"]
       - id: rss2torznab.poll.result
         type:
           members:

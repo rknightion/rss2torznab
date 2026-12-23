@@ -77,7 +77,7 @@ groups:
     instrument: counter
     unit: "{poll}"
     attributes:
-      - ref: rss2torznab.feed.name
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: rss2torznab.poll.result
         requirement_level: required
@@ -89,7 +89,7 @@ groups:
     instrument: counter
     unit: "{item}"
     attributes:
-      - ref: rss2torznab.feed.name
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
       - ref: rss2torznab.feed.item.outcome
         requirement_level: required
@@ -101,7 +101,7 @@ groups:
     instrument: counter
     unit: "{gap}"
     attributes:
-      - ref: rss2torznab.feed.name
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
   - id: metric.rss2torznab.feed.window
     type: metric
@@ -111,17 +111,7 @@ groups:
     instrument: gauge
     unit: "h"
     attributes:
-      - ref: rss2torznab.feed.name
-        requirement_level: required
-  - id: metric.rss2torznab.feed.last_success_age
-    type: metric
-    metric_name: rss2torznab.feed.last_success_age
-    stability: development
-    brief: "Seconds since the last good poll of a feed."
-    instrument: gauge
-    unit: "s"
-    attributes:
-      - ref: rss2torznab.feed.name
+      - ref: io.m7kni.exporter.collector.name
         requirement_level: required
   - id: metric.rss2torznab.tracker.requests
     type: metric

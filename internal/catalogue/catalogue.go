@@ -22,9 +22,11 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/rknightion/rss2torznab/internal/config"
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/normalise"
 	"github.com/rknightion/rss2torznab/internal/store"
+	"github.com/rknightion/rss2torznab/internal/telemetry"
 	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
 )
 
@@ -180,13 +182,14 @@ func (m *Matcher) SeriesType(tvdbID int64) string {
 
 // Catalogue fetches the Sonarr series list and keeps the store and the Matcher in step with it.
 type Catalogue struct {
-	st      *store.Store
-	url     string
-	apiKey  string
-	client  *http.Client
-	now     func() time.Time
-	matcher atomic.Pointer[Matcher]
-	at      atomic.Int64 // unix seconds of the last good refresh, 0 when none
+	st        *store.Store
+	url       string
+	apiKey    string
+	client    *http.Client
+	now       func() time.Time
+	matcher   atomic.Pointer[Matcher]
+	at        atomic.Int64 // unix seconds of the last good refresh, 0 when none
+	collector *telemetry.Collector
 	// umbrella holds the TVDB ids of the umbrella series, set by WithUmbrella.
 	umbrella []int64
 }
@@ -194,6 +197,7 @@ type Catalogue struct {
 // New builds a Catalogue that reads {baseURL}/api/v3/series with the Sonarr API key.
 func New(st *store.Store, baseURL, apiKey string) *Catalogue {
 	c := &Catalogue{st: st, url: strings.TrimRight(baseURL, "/"), apiKey: apiKey, client: &http.Client{Timeout: requestTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)}, now: time.Now}
+	c.collector = telemetry.NewCollector(config.CatalogueCollectorName)
 	c.matcher.Store(NewMatcher(nil))
 	return c
 }
@@ -318,11 +322,30 @@ func toStoreSeries(in []sonarrSeries) []store.Series {
 func (c *Catalogue) Refresh(ctx context.Context) error {
 	ctx, span := otel.Tracer("github.com/rknightion/rss2torznab/internal/catalogue").Start(ctx, semconv.CatalogueRefreshSpan, trace.WithNewRoot())
 	defer span.End()
+	start := c.now()
 	err := c.refresh(ctx)
+	// A refresh that shutdown cut short is not a collection.
+	if err == nil || ctx.Err() == nil {
+		c.collector.Done(ctx, c.now().Sub(start), errorType(err))
+	}
 	if err != nil {
 		span.SetStatus(codes.Error, err.Error()) // Sonarr's key travels in a header, never in a URL
 	}
 	return err
+}
+
+// errStore marks a refresh that failed in the local store rather than in Sonarr.
+var errStore = errors.New("catalogue store")
+
+// errorType is the error.type of a refresh, empty when it succeeded.
+func errorType(err error) string {
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, errStore):
+		return "store_error"
+	}
+	return "sonarr_error"
 }
 
 func (c *Catalogue) refresh(ctx context.Context) error {
@@ -339,7 +362,7 @@ func (c *Catalogue) refresh(ctx context.Context) error {
 
 	hits, err := c.st.Latest(ctx, store.Filter{IncludeGone: true}, math.MaxInt32)
 	if err != nil {
-		return fmt.Errorf("refresh catalogue: read releases: %w", err)
+		return fmt.Errorf("refresh catalogue: read releases: %w: %w", errStore, err)
 	}
 	matches := map[int64]int64{}
 	for _, h := range hits {
@@ -352,7 +375,7 @@ func (c *Catalogue) refresh(ctx context.Context) error {
 	}
 	at := c.now().UTC().Truncate(time.Second)
 	if err := c.st.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, eps, at, matches); err != nil {
-		return fmt.Errorf("refresh catalogue: store: %w", err)
+		return fmt.Errorf("refresh catalogue: store: %w: %w", errStore, err)
 	}
 	c.matcher.Store(m)
 	c.at.Store(at.Unix())
@@ -364,6 +387,7 @@ func (c *Catalogue) refresh(ctx context.Context) error {
 // Run refreshes after first, then every interval, until ctx ends. A failed refresh is logged and
 // retried at the next interval.
 func (c *Catalogue) Run(ctx context.Context, first, interval time.Duration) {
+	defer c.collector.ReportLastSuccess(c.RefreshedAt)()
 	t := time.NewTimer(first)
 	defer t.Stop()
 	for {
