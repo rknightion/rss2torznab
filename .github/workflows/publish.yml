@@ -48,7 +48,7 @@ jobs:
       id-token: write # keyless signing
       attestations: write # provenance
       security-events: write # Trivy SARIF
-    uses: rknightion/.github/.github/workflows/container-publish.yml@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+    uses: rknightion/.github/.github/workflows/container-publish.yml@6b87c19a6b37d32be7853f694fba290b0bd8a58c # v1.64.0
     with:
       trivy-ignore-unfixed: true
       release-tag: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
