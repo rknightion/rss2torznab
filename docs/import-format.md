@@ -1,5 +1,7 @@
 ---
 description: The JSONL and CSV formats that rss2torznab import accepts to backfill the store, how rows are checked, rejected and resumed, and the export command.
+kind: reference
+reader: operator
 ---
 
 # Import format

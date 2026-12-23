@@ -1,5 +1,7 @@
 ---
 description: Add rss2torznab to Prowlarr as a Generic Torznab indexer, enable the optional Sonarr catalogue for TVDB id searches, and rename grabs in qBittorrent.
+kind: guide
+reader: operator
 ---
 
 # Connect Prowlarr and Sonarr

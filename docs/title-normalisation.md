@@ -1,5 +1,7 @@
 ---
 description: How rss2torznab rewrites a tracker's house-style titles into scene-style names that Sonarr parses, which forms a request receives, and how to check the result.
+kind: explanation
+reader: operator
 ---
 
 # How titles are normalised
