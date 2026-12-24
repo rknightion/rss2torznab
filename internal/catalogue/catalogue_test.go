@@ -323,6 +323,70 @@ func TestRefreshFailingAfterCatalogueWriteChangesNothing(t *testing.T) {
 	}
 }
 
+func TestRefreshKeepsReleaseStoredDuringRefresh(t *testing.T) {
+	ctx := context.Background()
+	var mode atomic.Int32
+	srv := sonarr(t, fixture(t), &mode)
+	st := openStore(t)
+	seed(t, st, false, 1, "Harbour Lights S12E34 [1080p mp4]", nil)
+
+	c := New(st, srv.URL, testKey)
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate the poller storing a release with its catalogue TVDB id (and an imported
+	// release) between the refresh read and the write transaction on base.
+	baseTime := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	var calls atomic.Int32
+	injected := false
+	c.now = func() time.Time {
+		n := calls.Add(1)
+		if n == 2 && !injected {
+			injected = true
+			prof, err := normalise.ProfileFromConfig(config.Site{ReleaseGroup: "EXAMPLEGRP", CountryTags: []string{"AU"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys := func(r model.Release) model.Keys { return normalise.Parse(r, prof).Keys() }
+			r := model.Release{
+				TorrentID:   2,
+				RawTitle:    "Harbour Lights S12E35 [1080p mp4]",
+				Type:        "HD1080p",
+				SizeBytes:   1 << 30,
+				PublishedAt: baseTime,
+				Source:      "feed:main",
+				FirstSeenAt: baseTime,
+				LastSeenAt:  baseTime,
+				SeenCount:   1,
+			}
+			c.Matcher().Annotate(&r, keys(r))
+			if r.TVDBID == nil || *r.TVDBID != 1001 || r.TVDBSource != model.TVDBSourceCatalogue {
+				t.Fatalf("annotated release = %v, %q; want 1001, catalogue", r.TVDBID, r.TVDBSource)
+			}
+			if _, err := st.UpsertFeedItems(ctx, []model.Release{r}, keys); err != nil {
+				t.Fatal(err)
+			}
+			imp := int64(888)
+			seed(t, st, true, 3, "Unrelated Show S01E01 [1080p mp4]", &imp)
+		}
+		return baseTime.Add(time.Duration(n) * time.Second)
+	}
+
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !injected {
+		t.Fatal("hook did not run during refresh")
+	}
+	if got, src := tvdbOf(t, st, 2); got != 1001 || src != model.TVDBSourceCatalogue {
+		t.Errorf("release 2 stored during refresh: tvdb=%d source=%q, want 1001 %q", got, src, model.TVDBSourceCatalogue)
+	}
+	if got, src := tvdbOf(t, st, 3); got != 888 || src != model.TVDBSourceImport {
+		t.Errorf("imported release 3 stored during refresh: tvdb=%d source=%q, want 888 %q", got, src, model.TVDBSourceImport)
+	}
+}
+
 func TestLoadRestoresStoredCatalogue(t *testing.T) {
 	ctx := context.Background()
 	var mode atomic.Int32
