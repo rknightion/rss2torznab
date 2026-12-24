@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 3
+const Version = 4
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search) and the profile fields are set, and the caller serves Raw.
@@ -69,6 +69,7 @@ var (
 	reDayFirst    = regexp.MustCompile(`(?i)\b(\d{1,2})(?:st|nd|rd|th)?[\s-]+(` + monthAlt + `)\b\.?[\s-]+(\d{4})\b`)
 	reMonthFirst  = regexp.MustCompile(`(?i)\b(` + monthAlt + `)\b\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b`)
 	reISO         = regexp.MustCompile(`\b(\d{4})-(\d{2})-(\d{2})\b`)
+	reSlash       = regexp.MustCompile(`\b(\d{1,2})/(\d{1,2})/(\d{4})\b`)
 	reSeparator   = regexp.MustCompile(`\s[-–—]\s`)
 	rePartOnly    = regexp.MustCompile(`(?i)^part\s+(\d{1,3})$`)
 	rePartTrail   = regexp.MustCompile(`(?i)^(.*\S)\s+part\s+(\d{1,3})$`)
@@ -243,6 +244,10 @@ func findDates(s string) []model.Date {
 	for _, m := range reISO.FindAllStringSubmatchIndex(s, -1) {
 		g := submatches(s, m)
 		add(m[0], atoi(g[1]), atoi(g[2]), atoi(g[3]))
+	}
+	for _, m := range reSlash.FindAllStringSubmatchIndex(s, -1) {
+		g := submatches(s, m)
+		add(m[0], atoi(g[3]), atoi(g[2]), atoi(g[1]))
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].pos < found[j].pos })
 	out := make([]model.Date, len(found))

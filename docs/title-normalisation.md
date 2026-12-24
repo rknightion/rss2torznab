@@ -42,7 +42,7 @@ The country tag is added to standard, daily and pack names. `REPACK` is added to
 
 **Season packs.** A `Series N` or `SN` title with no episode number is a pack when its site type has `pack: true`, or when nothing after the marker names an episode: no episode title and no single air date. Any other such title is one episode of that series. Its season is dropped because the episode is unknown, and it is served by air date, or left unplaced if it has none.
 
-**Dates and years.** One valid date in the part after the name is the air date. It can be written `29 Nov 2026`, `Nov 29 2026`, `8th Oct 2026`, `04 October 2026` or `2026-10-02`. More than one date, such as a range, gives a year and no air date. A bracketed year such as `(2024)` is used as the year when there is no air date.
+**Dates and years.** One valid date in the part after the name is the air date. It can be written `29 Nov 2026`, `Nov 29 2026`, `8th Oct 2026`, `04 October 2026`, `29/11/2026` (day first) or `2026-10-02`. More than one date, such as a range, gives a year and no air date. A bracketed year such as `(2024)` is used as the year when there is no air date.
 
 **Parts.** `Part 2` after a separator gives a part number, which a one-off keeps as `Part2`. With `site.part_as_episode: true` and no season, `Part N` is rendered as `S01EN` instead.
 
