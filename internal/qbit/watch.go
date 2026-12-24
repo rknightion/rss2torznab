@@ -189,7 +189,9 @@ func (w *watch) step(ctx context.Context) bool {
 	c, hash := w.r.c, w.job.Infohash
 	t, ok, err := c.Torrent(ctx, hash)
 	if err != nil {
-		w.lastErr = err
+		if ctx.Err() == nil {
+			w.lastErr = err
+		}
 		return false
 	}
 	if !w.seen {
@@ -201,7 +203,9 @@ func (w *watch) step(ctx context.Context) bool {
 	w.seen = true
 	files, err := c.Files(ctx, hash)
 	if err != nil {
-		w.lastErr = err
+		if ctx.Err() == nil {
+			w.lastErr = err
+		}
 		return false
 	}
 	if len(files) == 0 {
