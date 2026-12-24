@@ -177,6 +177,8 @@ export interface Loaded<T> {
   error: string | undefined
   /** A request is in flight while older data stays on screen. */
   refreshing: boolean
+  /** True while `data` came from a different request path than the current one. */
+  stale: boolean
   /** When the data arrived. */
   at: number | undefined
   reload: () => void
@@ -223,7 +225,7 @@ export function useApi<T>(path: string | null, refreshMs?: number): Loaded<T> {
   }, [path, refreshMs])
 
   const reload = React.useCallback(() => setTick((t) => t + 1), [])
-  return { data: state.data, error: state.error, refreshing: busy && state.data !== undefined, at: state.at, reload }
+  return { data: state.data, error: state.error, refreshing: busy && state.data !== undefined, stale: state.path !== path, at: state.at, reload }
 }
 
 /** The current time, ticking, for relative labels. */

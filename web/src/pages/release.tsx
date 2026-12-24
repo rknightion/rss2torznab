@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ApiError, request, useApi, type ReleaseDetail } from "@/lib/api"
 import { absolute, bytes, count, span } from "@/lib/format"
 import { link } from "@/lib/route"
+import { canGoBack, goBack } from "@/lib/use-route"
 import { Cell, DataTable, Failed, Loading, MICRO, Row, TextLink } from "@/parts/parts"
 
 export function ReleasePage({ id }: { id: string }) {
@@ -33,8 +34,8 @@ export function ReleasePage({ id }: { id: string }) {
               variant="ghost"
               size="icon-sm"
               className="text-on-nav hover:bg-nav-selected hover:text-on-nav-selected focus-visible:outline-solid focus-visible:outline-nav-selected"
-              aria-label="Back to releases"
-              onClick={() => (window.history.length > 1 ? window.history.back() : (window.location.hash = link("releases")))}
+              aria-label={canGoBack() ? "Back" : "Back to releases"}
+              onClick={() => goBack(link("releases"))}
             >
               <ArrowLeftIcon />
             </Button>

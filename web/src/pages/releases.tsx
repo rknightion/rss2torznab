@@ -1,10 +1,12 @@
+import * as React from "react"
+
 import { StatStrip } from "@/components/blocks/list-page"
 import { Button } from "@/components/ui/button"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useApi, type ReleasePage, type Status } from "@/lib/api"
 import { count, plural } from "@/lib/format"
-import { link, withParams } from "@/lib/route"
+import { clampedPageLink, link, parsePage, withParams } from "@/lib/route"
 import { navigate } from "@/lib/use-route"
 import { Failed, FilterRow, freshness, Loading, Message, Pager, SearchField } from "@/parts/parts"
 import { ReleaseTable } from "@/parts/release-table"
@@ -18,16 +20,23 @@ const STATES = [
 ] as const
 
 export function ReleasesPage({ params, totals, now }: { params: URLSearchParams; totals?: Status["totals"]; now: number }) {
-  const page = Math.max(1, Number(params.get("page")) || 1)
+  const page = parsePage(params.get("page"))
   const state = params.get("state") ?? ""
   const query = new URLSearchParams(params)
+  if (page === 1) query.delete("page")
+  else query.set("page", String(page))
   const list = useApi<ReleasePage>(`releases?${query}`, 60_000)
   const set = (changes: Record<string, string | undefined>, replace = false) => navigate(withParams("releases", params, changes), replace)
   const filtered = [...params.keys()].some((k) => k !== "page")
   const d = list.data
+  const redirect = clampedPageLink("releases", params, d && !list.stale && !list.error ? { total: d.total, pageSize: d.page_size } : undefined)
+  React.useEffect(() => {
+    if (redirect) navigate(redirect, true)
+  }, [redirect])
+  const waitingForValidPage = Boolean(redirect || (d && d.items.length === 0 && (list.stale || d.total > 0)))
   const tvdb = params.get("tvdb")
   const liveSummary =
-    !d || (list.error && d.items.length === 0)
+    !d || waitingForValidPage || (list.error && d.items.length === 0)
       ? ""
       : d.total === 0
         ? filtered
@@ -49,7 +58,7 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
           ]}
         />
       ) : null}
-      <FilterRow summary={d ? `${plural(d.total, "release")} · ${freshness(list.at, list.refreshing)}` : undefined}>
+      <FilterRow summary={d && !waitingForValidPage ? `${plural(d.total, "release")} · ${freshness(list.at, list.refreshing)}` : undefined}>
         <SearchField label="Search titles" value={params.get("q") ?? ""} onSearch={(q) => set({ q }, true)} />
         <TabsList aria-label="State">
           {STATES.map(([value, label]) => (
@@ -73,7 +82,9 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
         ) : null}
       </FilterRow>
       <TabsContent value={state} className="flex min-h-0 flex-col">
-        {d && d.items.length > 0 ? (
+        {waitingForValidPage ? (
+          <Loading />
+        ) : d && d.items.length > 0 ? (
           <ReleaseTable items={d.items} now={now} fill />
         ) : list.error ? (
           <Failed error={list.error} onRetry={list.reload} />
@@ -92,7 +103,7 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
         ) : (
           <Message>Nothing is stored yet. The first poll starts 2 to 10 minutes after the server does.</Message>
         )}
-        {d ? <Pager page={page} pageSize={d.page_size} total={d.total} href={(p) => withParams("releases", params, { page: p })} /> : null}
+        {d && !waitingForValidPage ? <Pager page={page} pageSize={d.page_size} total={d.total} href={(p) => withParams("releases", params, { page: p })} /> : null}
       </TabsContent>
     </Tabs>
   )
