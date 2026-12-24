@@ -529,3 +529,110 @@ func TestFeedStateTimesKeepSubsecondPrecision(t *testing.T) {
 		t.Fatalf("restored %s / %s / %s, want %s / %s / %s", got.NextPollAt, got.LastAttemptAt, got.LastSuccessAt, in.NextPollAt, in.LastAttemptAt, in.LastSuccessAt)
 	}
 }
+
+func TestFeedUpsertClearsGoneAt(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("merged from import", func(t *testing.T) {
+		s, _ := open(t)
+		if _, err := s.UpsertImported(ctx, []model.Release{rel(1, "Alpha Programme S01E01")}, keysFromTitle); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.MarkGone(ctx, 1, t0); err != nil {
+			t.Fatal(err)
+		}
+		st, err := s.UpsertFeedItems(ctx, []model.Release{rel(1, "Alpha Programme S01E01")}, keysFromTitle)
+		if err != nil || st.Merged != 1 {
+			t.Fatalf("upsert: %+v %v", st, err)
+		}
+		h, err := s.Get(ctx, 1)
+		if err != nil || h.Release.GoneAt != nil || h.Release.Source != "feed:latest" {
+			t.Fatalf("after merge: gone_at=%v source=%q err=%v", h.Release.GoneAt, h.Release.Source, err)
+		}
+		if hits, err := s.Search(ctx, SearchQuery{Tokens: []string{"alpha", "programme"}}); err != nil || len(hits) != 1 || hits[0].Release.TorrentID != 1 {
+			t.Fatalf("search after merge: hits=%d err=%v", len(hits), err)
+		}
+	})
+
+	t.Run("renamed", func(t *testing.T) {
+		s, _ := open(t)
+		if _, err := s.UpsertFeedItems(ctx, []model.Release{rel(2, "Old Programme S01E01")}, keysFromTitle); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.MarkGone(ctx, 2, t0); err != nil {
+			t.Fatal(err)
+		}
+		st, err := s.UpsertFeedItems(ctx, []model.Release{rel(2, "New Programme S01E01")}, keysFromTitle)
+		if err != nil || st.Renamed != 1 {
+			t.Fatalf("upsert: %+v %v", st, err)
+		}
+		h, err := s.Get(ctx, 2)
+		if err != nil || h.Release.GoneAt != nil || h.Release.RawTitle != "New Programme S01E01" {
+			t.Fatalf("after rename: gone_at=%v title=%q err=%v", h.Release.GoneAt, h.Release.RawTitle, err)
+		}
+		if hits, err := s.Search(ctx, SearchQuery{Tokens: []string{"new", "programme"}}); err != nil || len(hits) != 1 || hits[0].Release.TorrentID != 2 {
+			t.Fatalf("search after rename: hits=%d err=%v", len(hits), err)
+		}
+	})
+
+	t.Run("merely seen again", func(t *testing.T) {
+		s, _ := open(t)
+		if _, err := s.UpsertFeedItems(ctx, []model.Release{rel(3, "Seen Programme S01E01")}, keysFromTitle); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.MarkGone(ctx, 3, t0); err != nil {
+			t.Fatal(err)
+		}
+		st, err := s.UpsertFeedItems(ctx, []model.Release{rel(3, "Seen Programme S01E01")}, keysFromTitle)
+		if err != nil || st.Seen != 1 {
+			t.Fatalf("upsert: %+v %v", st, err)
+		}
+		h, err := s.Get(ctx, 3)
+		if err != nil || h.Release.GoneAt != nil || h.Release.SeenCount != 2 {
+			t.Fatalf("after seen: gone_at=%v seen_count=%d err=%v", h.Release.GoneAt, h.Release.SeenCount, err)
+		}
+		if hits, err := s.Search(ctx, SearchQuery{Tokens: []string{"seen", "programme"}}); err != nil || len(hits) != 1 || hits[0].Release.TorrentID != 3 {
+			t.Fatalf("search after seen: hits=%d err=%v", len(hits), err)
+		}
+	})
+
+	t.Run("import never clears gone_at", func(t *testing.T) {
+		s, _ := open(t)
+		if _, err := s.UpsertFeedItems(ctx, []model.Release{rel(4, "Feed Gone S01E01")}, keysFromTitle); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.UpsertImported(ctx, []model.Release{rel(5, "Import Gone S01E01")}, keysFromTitle); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.MarkGone(ctx, 4, t0); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.MarkGone(ctx, 5, t0); err != nil {
+			t.Fatal(err)
+		}
+
+		tvdb := int64(888)
+		fillFeed := rel(4, "Feed Gone S01E01")
+		fillFeed.TVDBID = &tvdb
+		infohash := "0123456789abcdef0123456789abcdef01234567"
+		fillImport := rel(5, "Import Gone S01E01")
+		fillImport.Infohash = &infohash
+
+		st, err := s.UpsertImported(ctx, []model.Release{fillFeed, fillImport}, keysFromTitle)
+		if err != nil || st.Filled != 2 {
+			t.Fatalf("fill import: %+v %v", st, err)
+		}
+		if st, err := s.UpsertImported(ctx, []model.Release{fillFeed, fillImport}, keysFromTitle); err != nil || st.Duplicate != 2 {
+			t.Fatalf("duplicate import: %+v %v", st, err)
+		}
+		for _, id := range []int64{4, 5} {
+			h, err := s.Get(ctx, id)
+			if err != nil || h.Release.GoneAt == nil {
+				t.Fatalf("id %d: gone_at=%v err=%v, want gone_at preserved", id, h.Release.GoneAt, err)
+			}
+		}
+		if hits, err := s.Search(ctx, SearchQuery{Tokens: []string{"gone"}}); err != nil || len(hits) != 0 {
+			t.Fatalf("search returned gone releases after import: %d hits, err=%v", len(hits), err)
+		}
+	})
+}

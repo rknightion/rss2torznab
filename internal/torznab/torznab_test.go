@@ -782,3 +782,44 @@ func TestQAtTheLimitIsServed(t *testing.T) {
 		t.Fatalf("status %d, error %+v", rec.Code, e)
 	}
 }
+
+func TestFeedUpsertClearsGoneAtInSearchAndDownload(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, false)
+	dl2 := "/download/2?apikey=" + apiKey
+
+	before, err := h.st.Get(ctx, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h.fetch.resp = tracker.Response{Status: 404, Class: tracker.ClassGone}
+	if rec := h.get(dl2); rec.Code != 404 {
+		t.Fatalf("first download: %d, want 404", rec.Code)
+	}
+	if len(results(t, h.get(api("t=search&q=beta"))).Channel.Items) != 0 {
+		t.Fatal("gone release still returned in search")
+	}
+	if rec := h.get(dl2); rec.Code != 404 || h.fetch.callCount() != 1 {
+		t.Fatalf("gone download: code=%d fetches=%d, want 404 and 1", rec.Code, h.fetch.callCount())
+	}
+
+	reseen := before.Release
+	reseen.LastSeenAt = now
+	st, err := h.st.UpsertFeedItems(ctx, []model.Release{reseen}, func(model.Release) model.Keys { return before.Keys })
+	if err != nil || st.Seen != 1 {
+		t.Fatalf("upsert feed: %+v %v", st, err)
+	}
+
+	if items := results(t, h.get(api("t=search&q=beta"))).Channel.Items; len(items) == 0 {
+		t.Fatal("reappeared release missing from search")
+	}
+	h.fetch.resp = tracker.Response{Status: 200, Class: tracker.ClassOK, Body: valid}
+	rec := h.get(dl2)
+	if rec.Code != 200 || !bytes.Equal(rec.Body.Bytes(), valid) {
+		t.Fatalf("download after reappearance: %d %q, want 200", rec.Code, rec.Body)
+	}
+	if h.fetch.callCount() != 2 {
+		t.Fatalf("fetches=%d, want 2", h.fetch.callCount())
+	}
+}
