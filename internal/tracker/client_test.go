@@ -527,3 +527,72 @@ func keys(m map[string]sdktrace.ReadOnlySpan) []string {
 	}
 	return out
 }
+
+func TestWithGateContext(t *testing.T) {
+	t.Run("cancelling gate context aborts gate wait without sending", func(t *testing.T) {
+		var hits atomic.Int32
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			hits.Add(1)
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer srv.Close()
+
+		// Seed a recent request so the next request has to wait at the gate.
+		r := newRig(t, 10*time.Second, t0)
+		gateCtx, cancelGate := context.WithCancel(context.Background())
+		errc := make(chan error, 1)
+		go func() {
+			_, err := r.cl.Do(tracker.WithGateContext(context.Background(), gateCtx), tracker.PurposeDownload, srv.URL+"/torrent/download/1."+secret, 30*time.Second, nil)
+			errc <- err
+		}()
+		r.clk.WaitForWaiters(t, 1)
+		cancelGate()
+
+		select {
+		case err := <-errc:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("Do = %v, want context.Canceled", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("Do did not abort when gate context was cancelled")
+		}
+		if hits.Load() != 0 {
+			t.Fatalf("hits = %d, want 0", hits.Load())
+		}
+	})
+
+	t.Run("cancelling gate context after leaving the gate does not abort in-flight fetch", func(t *testing.T) {
+		inflight, release := make(chan struct{}), make(chan struct{})
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			close(inflight)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			_, _ = w.Write([]byte("<?xml version=\"1.0\"?><rss/>"))
+		}))
+		defer srv.Close()
+
+		r := newRig(t, 10*time.Second, time.Time{})
+		gateCtx, cancelGate := context.WithCancel(context.Background())
+		type result struct {
+			resp tracker.Response
+			err  error
+		}
+		out := make(chan result, 1)
+		go func() {
+			resp, err := r.cl.Do(tracker.WithGateContext(context.Background(), gateCtx), tracker.PurposeDownload, srv.URL+"/torrent/download/1."+secret, 30*time.Second, acceptXML)
+			out <- result{resp, err}
+		}()
+
+		<-inflight
+		cancelGate()
+		// Even if the clock is not advanced and gateCtx is cancelled, the in-flight request completes.
+		close(release)
+		res := <-out
+		if res.err != nil || res.resp.Class != tracker.ClassOK {
+			t.Fatalf("Do = (%+v, %v), want ClassOK", res.resp, res.err)
+		}
+	})
+}

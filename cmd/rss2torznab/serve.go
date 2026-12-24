@@ -234,10 +234,16 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		}
 	}
 	log.Info("shutting down")
-	sctx, scancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer scancel()
-	_ = httpSrv.Shutdown(sctx)
 	cancel()
+	sctx, scancel := context.WithTimeout(context.Background(), torznab.ShutdownGrace)
+	defer scancel()
+	dlDone := make(chan struct{})
+	go func() {
+		defer close(dlDone)
+		_ = srv.Shutdown(sctx)
+	}()
+	_ = httpSrv.Shutdown(sctx)
+	<-dlDone
 	return nil
 }
 

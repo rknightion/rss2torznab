@@ -21,6 +21,8 @@ import (
 const (
 	// fetchBudget bounds one site fetch: up to 70 s waiting for the gate, then a 20 s fetch.
 	fetchBudget = 90 * time.Second
+	// ShutdownGrace is how long an in-flight download fetch may run after shutdown starts.
+	ShutdownGrace = 10 * time.Second
 	// pushbackRetry is the Retry-After for a site push-back that carried no time of its own. The next
 	// request meets the gate's block and gets the exact remaining time.
 	pushbackRetry = 30 * time.Minute
@@ -54,17 +56,77 @@ type downloader struct {
 	maxEntries int
 	maxBytes   int
 	// refused holds the releases the site refused, until the time each may be asked for again.
-	refused map[int64]time.Time
+	refused      map[int64]time.Time
+	shuttingDown bool
+	gateCtx      context.Context
+	gateCancel   context.CancelFunc
+	graceCtx     context.Context
+	graceCancel  context.CancelFunc
+	wg           sync.WaitGroup
 }
 
 func newDownloader(s *Server) *downloader {
+	gateCtx, gateCancel := context.WithCancel(context.Background())
+	graceCtx, graceCancel := context.WithCancel(context.Background())
 	return &downloader{
-		s:          s,
-		cache:      map[int64]cached{},
-		maxEntries: cacheMax,
-		maxBytes:   cacheMaxBytes,
-		refused:    map[int64]time.Time{},
+		s:           s,
+		cache:       map[int64]cached{},
+		maxEntries:  cacheMax,
+		maxBytes:    cacheMaxBytes,
+		refused:     map[int64]time.Time{},
+		gateCtx:     gateCtx,
+		gateCancel:  gateCancel,
+		graceCtx:    graceCtx,
+		graceCancel: graceCancel,
 	}
+}
+
+func (d *downloader) beginFetch() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.shuttingDown {
+		return false
+	}
+	d.wg.Add(1)
+	return true
+}
+
+func (d *downloader) shutdown(ctx context.Context) error {
+	d.mu.Lock()
+	if !d.shuttingDown {
+		d.shuttingDown = true
+		d.gateCancel()
+	}
+	d.mu.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		d.wg.Wait()
+		close(done)
+	}()
+
+	timer := time.NewTimer(d.s.cfg.ShutdownGrace)
+	defer timer.Stop()
+
+	var err error
+	select {
+	case <-done:
+		d.graceCancel()
+		return nil
+	case <-timer.C:
+		err = context.DeadlineExceeded
+	case <-ctx.Done():
+		err = ctx.Err()
+	}
+	d.graceCancel()
+	<-done
+	return err
+}
+
+// Shutdown stops new and gate-queued download fetches, then waits for in-flight fetches up to the
+// server's ShutdownGrace or ctx's deadline, whichever comes first.
+func (s *Server) Shutdown(ctx context.Context) error {
+	return s.dl.shutdown(ctx)
 }
 
 func (d *downloader) removeLocked(id int64) {
@@ -249,7 +311,17 @@ func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
 	if s.dl.isRefused(id) {
 		return outcome{status: http.StatusNotFound, metric: "refused"}
 	}
-	ctx, cancel := context.WithTimeout(parent, fetchBudget)
+	if !s.dl.beginFetch() {
+		return outcome{status: http.StatusServiceUnavailable, metric: "transient"}
+	}
+	defer s.dl.wg.Done()
+
+	fetchCtx, cancelFetch := context.WithCancel(parent)
+	defer cancelFetch()
+	stopGrace := context.AfterFunc(s.dl.graceCtx, cancelFetch)
+	defer stopGrace()
+
+	ctx, cancel := context.WithTimeout(fetchCtx, fetchBudget)
 	defer cancel()
 	var hash string
 	accept := func(b []byte) error {
@@ -259,7 +331,7 @@ func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
 		}
 		return err
 	}
-	resp, err := s.d.Fetch.Do(ctx, tracker.PurposeDownload, s.d.Source.DownloadURL(id), s.cfg.WaitMax, accept)
+	resp, err := s.d.Fetch.Do(tracker.WithGateContext(ctx, s.dl.gateCtx), tracker.PurposeDownload, s.d.Source.DownloadURL(id), s.cfg.WaitMax, accept)
 	if err != nil {
 		var blocked *tracker.ErrBlocked
 		var long *tracker.ErrWaitTooLong
@@ -285,13 +357,13 @@ func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
 			hash = h
 		}
 		// Record the infohash before caching, so a retry answered from the cache always finds it.
-		if err := s.d.Releases.SetInfohash(ctx, id, hash); err != nil {
+		if err := s.d.Releases.SetInfohash(context.WithoutCancel(ctx), id, hash); err != nil {
 			s.log.Warn("record infohash failed", "id", id, "err", err)
 		}
 		s.dl.put(id, resp.Body, hash)
 		return outcome{status: http.StatusOK, body: resp.Body, hash: hash, metric: "ok"}
 	case tracker.ClassGone:
-		if err := s.d.Releases.MarkGone(ctx, id, s.cfg.Now()); err != nil {
+		if err := s.d.Releases.MarkGone(context.WithoutCancel(ctx), id, s.cfg.Now()); err != nil {
 			s.log.WarnContext(parent, "mark gone failed", "id", id, "err", err)
 		}
 		return outcome{status: http.StatusNotFound, metric: "gone"}

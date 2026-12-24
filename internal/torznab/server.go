@@ -60,16 +60,17 @@ type Renamer interface {
 
 // Config is the server's settings.
 type Config struct {
-	APIKey       string
-	PublicURL    string
-	Seeders      int // default seeders and peers for feed items
-	Peers        int
-	WaitMax      time.Duration // download.wait_max; default 70s
-	HasCatalogue bool          // advertise tvdbid
-	CacheTTL     time.Duration // validated torrent cache; default 10 minutes
-	Now          func() time.Time
-	Metrics      Metrics
-	Logger       *slog.Logger
+	APIKey        string
+	PublicURL     string
+	Seeders       int // default seeders and peers for feed items
+	Peers         int
+	WaitMax       time.Duration // download.wait_max; default 70s
+	HasCatalogue  bool          // advertise tvdbid
+	CacheTTL      time.Duration // validated torrent cache; default 10 minutes
+	ShutdownGrace time.Duration // in-flight download grace on shutdown; default ShutdownGrace
+	Now           func() time.Time
+	Metrics       Metrics
+	Logger        *slog.Logger
 }
 
 // Deps are the server's collaborators.
@@ -102,6 +103,9 @@ func New(cfg Config, d Deps) *Server {
 	}
 	if cfg.WaitMax <= 0 {
 		cfg.WaitMax = 70 * time.Second
+	}
+	if cfg.ShutdownGrace <= 0 {
+		cfg.ShutdownGrace = ShutdownGrace
 	}
 	cfg.PublicURL = strings.TrimRight(cfg.PublicURL, "/")
 	s := &Server{cfg: cfg, d: d, keySum: sha256.Sum256([]byte(cfg.APIKey)), log: cfg.Logger, metrics: cfg.Metrics}

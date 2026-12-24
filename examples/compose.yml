@@ -4,6 +4,7 @@ services:
   rss2torznab:
     image: ghcr.io/rknightion/rss2torznab:main
     restart: unless-stopped
+    stop_grace_period: 30s
     user: "1000:1000"
     read_only: true
     cap_drop: [ALL]
