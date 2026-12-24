@@ -178,6 +178,7 @@ func saveImportRun(ctx context.Context, db execer, r ImportRun) error {
 // Series is one Sonarr series in the catalogue.
 type Series struct {
 	TVDBID     int64
+	TMDBID     int64
 	Title      string
 	SeriesType string   // "standard", "daily" or "anime"
 	TitlesFold []string // every folded title and alternate title, space-padded
@@ -185,7 +186,7 @@ type Series struct {
 
 // Catalogue returns the stored catalogue and when it was refreshed.
 func (s *Store) Catalogue(ctx context.Context) ([]Series, time.Time, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT tvdb_id, title, series_type, titles_fold, refreshed_at FROM catalogue ORDER BY tvdb_id`)
+	rows, err := s.r.QueryContext(ctx, `SELECT tvdb_id, tmdb_id, title, series_type, titles_fold, refreshed_at FROM catalogue ORDER BY tvdb_id`)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -195,7 +196,7 @@ func (s *Store) Catalogue(ctx context.Context) ([]Series, time.Time, error) {
 	for rows.Next() {
 		var se Series
 		var titles string
-		if err := rows.Scan(&se.TVDBID, &se.Title, &se.SeriesType, &titles, &at); err != nil {
+		if err := rows.Scan(&se.TVDBID, &se.TMDBID, &se.Title, &se.SeriesType, &titles, &at); err != nil {
 			return nil, time.Time{}, err
 		}
 		if err := json.Unmarshal([]byte(titles), &se.TitlesFold); err != nil {
@@ -218,8 +219,8 @@ func replaceCatalogueTx(ctx context.Context, tx *sql.Tx, series []Series, at tim
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO catalogue (tvdb_id, title, series_type, titles_fold, refreshed_at) VALUES (?,?,?,?,?)`,
-			se.TVDBID, se.Title, se.SeriesType, string(t), at.Unix()); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO catalogue (tvdb_id, tmdb_id, title, series_type, titles_fold, refreshed_at) VALUES (?,?,?,?,?,?)`,
+			se.TVDBID, se.TMDBID, se.Title, se.SeriesType, string(t), at.Unix()); err != nil {
 			return err
 		}
 	}

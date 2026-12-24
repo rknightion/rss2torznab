@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rknightion/rss2torznab/internal/model"
@@ -18,7 +19,7 @@ type KeysFunc func(model.Release) model.Keys
 
 const releaseCols = `torrent_id, raw_title, category_id, category_name, type, size_bytes, uploader,
  published_at, info_url, freeleech, double_upload, source, first_seen_at, last_seen_at, seen_count,
- gone_at, tvdb_id, tvdb_source, infohash, snap_seeders, snap_leechers, snap_completed, snap_observed_at,
+ gone_at, tvdb_id, tvdb_source, tmdb_id, infohash, snap_seeders, snap_leechers, snap_completed, snap_observed_at,
  name_fold, ep_title_fold, country, season, episode_from, episode_to, air_date, year, is_pack, forms,
  norm_version, profile_hash`
 
@@ -26,19 +27,19 @@ type scanner interface{ Scan(dest ...any) error }
 
 func scanHit(sc scanner) (Hit, error) {
 	var (
-		h                                  Hit
-		r                                  = &h.Release
-		k                                  = &h.Keys
-		catID, fl, du, tvdb, snS, snL, snC sql.NullInt64
-		pub, first, last, gone, snObs      sql.NullInt64
-		season, epFrom, epTo, year         sql.NullInt64
-		uploader, infohash, airDate        sql.NullString
-		isPack                             int
-		forms                              int
+		h                                        Hit
+		r                                        = &h.Release
+		k                                        = &h.Keys
+		catID, fl, du, tvdb, tmdb, snS, snL, snC sql.NullInt64
+		pub, first, last, gone, snObs            sql.NullInt64
+		season, epFrom, epTo, year               sql.NullInt64
+		uploader, infohash, airDate              sql.NullString
+		isPack                                   int
+		forms                                    int
 	)
 	err := sc.Scan(&r.TorrentID, &r.RawTitle, &catID, &r.CategoryName, &r.Type, &r.SizeBytes, &uploader,
 		&pub, &r.InfoURL, &fl, &du, &r.Source, &first, &last, &r.SeenCount,
-		&gone, &tvdb, &r.TVDBSource, &infohash, &snS, &snL, &snC, &snObs,
+		&gone, &tvdb, &r.TVDBSource, &tmdb, &infohash, &snS, &snL, &snC, &snObs,
 		&k.NameFold, &k.EpisodeTitleFold, &k.Country, &season, &epFrom, &epTo, &airDate, &year, &isPack, &forms,
 		&k.Version, &k.ProfileHash)
 	if err != nil {
@@ -55,6 +56,10 @@ func scanHit(sc scanner) (Hit, error) {
 	if tvdb.Valid {
 		v := tvdb.Int64
 		r.TVDBID = &v
+	}
+	if tmdb.Valid {
+		v := tmdb.Int64
+		r.TMDBID = &v
 	}
 	r.Infohash = nullStr(infohash)
 	if snS.Valid {
@@ -139,31 +144,80 @@ func insertRelease(ctx context.Context, tx *sql.Tx, r model.Release, k model.Key
 	args := []any{r.TorrentID, r.RawTitle, intArg(r.CategoryID), r.CategoryName, r.Type, r.SizeBytes, r.Uploader,
 		r.PublishedAt.Unix(), r.InfoURL, boolArg(r.Freeleech), boolArg(r.DoubleUpload), r.Source,
 		r.FirstSeenAt.Unix(), r.LastSeenAt.Unix(), max(r.SeenCount, 1),
-		intArg(r.TVDBID), r.TVDBSource, r.Infohash, snS, snL, snC, snObs}
+		intArg(r.TVDBID), r.TVDBSource, intArg(r.TMDBID), r.Infohash, snS, snL, snC, snObs}
 	args = append(args, keyArgs(k)...)
 	_, err := tx.ExecContext(ctx, `INSERT INTO releases (torrent_id, raw_title, category_id, category_name, type,
  size_bytes, uploader, published_at, info_url, freeleech, double_upload, source, first_seen_at, last_seen_at,
- seen_count, tvdb_id, tvdb_source, infohash, snap_seeders, snap_leechers, snap_completed, snap_observed_at,
+ seen_count, tvdb_id, tvdb_source, tmdb_id, infohash, snap_seeders, snap_leechers, snap_completed, snap_observed_at,
  name_fold, ep_title_fold, country, season, episode_from, episode_to, air_date, year, is_pack, forms,
- norm_version, profile_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, args...)
+ norm_version, profile_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, args...)
 	return err
 }
 
 type existing struct {
 	source, rawTitle, tvdbSource string
+	tvdbID, tmdbID               sql.NullInt64
+	hasInfohash, hasSnapshot     bool
 }
 
 func lookup(ctx context.Context, tx *sql.Tx, id int64) (*existing, error) {
 	var e existing
-	err := tx.QueryRowContext(ctx, `SELECT source, raw_title, tvdb_source FROM releases WHERE torrent_id = ?`, id).Scan(&e.source, &e.rawTitle, &e.tvdbSource)
+	var infohash sql.NullString
+	var snapSeeders sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT source, raw_title, tvdb_id, tvdb_source, tmdb_id, infohash, snap_seeders FROM releases WHERE torrent_id = ?`, id).
+		Scan(&e.source, &e.rawTitle, &e.tvdbID, &e.tvdbSource, &e.tmdbID, &infohash, &snapSeeders)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+	e.hasInfohash = infohash.Valid
+	e.hasSnapshot = snapSeeders.Valid
 	return &e, err
 }
 
+// lookupCatalogueTMDB returns the single TVDB id mapped to tmdbID in the stored catalogue.
+// mapped is true only when exactly one series carries tmdbID. hasCatalogue reports whether
+// the stored catalogue holds any series at all.
+func lookupCatalogueTMDB(ctx context.Context, tx *sql.Tx, tmdbID int64) (tvdbID int64, mapped, hasCatalogue bool, err error) {
+	rows, err := tx.QueryContext(ctx, `SELECT tvdb_id FROM catalogue WHERE tmdb_id = ? LIMIT 2`, tmdbID)
+	if err != nil {
+		return 0, false, false, err
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return 0, false, false, err
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, false, false, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, false, false, err
+	}
+	if len(ids) == 1 {
+		return ids[0], true, true, nil
+	}
+	if len(ids) > 1 {
+		return 0, false, true, nil
+	}
+	var one int
+	err = tx.QueryRowContext(ctx, `SELECT 1 FROM catalogue LIMIT 1`).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false, false, nil
+	}
+	if err != nil {
+		return 0, false, false, err
+	}
+	return 0, false, true, nil
+}
+
 // UpsertFeedItems stores feed items in one transaction. Feed data wins over imported data, but a
-// TVDB id, infohash and snapshot already held are kept. Seeing a release again clears gone_at.
+// TVDB id from import (or a unique TMDB match in the stored catalogue), infohash and snapshot already
+// held are kept. Seeing a release again clears gone_at.
 func (s *Store) UpsertFeedItems(ctx context.Context, rs []model.Release, keys KeysFunc) (UpsertStats, error) {
 	var st UpsertStats
 	tx, err := s.w.BeginTx(ctx, nil)
@@ -185,8 +239,26 @@ func (s *Store) UpsertFeedItems(ctx context.Context, rs []model.Release, keys Ke
 			continue
 		}
 		tvdbClause, tvdbArgs := "", []any{}
-		if e.tvdbSource != model.TVDBSourceImport && r.TVDBID != nil {
-			tvdbClause, tvdbArgs = ", tvdb_id = ?, tvdb_source = ?", []any{*r.TVDBID, r.TVDBSource}
+		if e.tvdbSource != model.TVDBSourceImport {
+			switch {
+			case e.tmdbID.Valid && e.tmdbID.Int64 > 0:
+				tvdbID, mapped, hasCatalogue, err := lookupCatalogueTMDB(ctx, tx, e.tmdbID.Int64)
+				if err != nil {
+					return st, fmt.Errorf("upsert feed %d: %w", r.TorrentID, err)
+				}
+				switch {
+				case mapped:
+					if !e.tvdbID.Valid || e.tvdbID.Int64 != tvdbID || e.tvdbSource != model.TVDBSourceCatalogue {
+						tvdbClause, tvdbArgs = ", tvdb_id = ?, tvdb_source = ?", []any{tvdbID, model.TVDBSourceCatalogue}
+					}
+				case !hasCatalogue && e.tvdbID.Valid:
+					// No stored catalogue yet; preserve the existing TMDB-resolved id over a name match.
+				case r.TVDBID != nil:
+					tvdbClause, tvdbArgs = ", tvdb_id = ?, tvdb_source = ?", []any{*r.TVDBID, r.TVDBSource}
+				}
+			case r.TVDBID != nil:
+				tvdbClause, tvdbArgs = ", tvdb_id = ?, tvdb_source = ?", []any{*r.TVDBID, r.TVDBSource}
+			}
 		}
 		switch {
 		case e.source == "import":
@@ -243,7 +315,7 @@ func (s *Store) UpsertImportedWithRun(ctx context.Context, rs []model.Release, k
 	defer func() { _ = tx.Rollback() }()
 	for _, r := range rs {
 		r.Source = "import"
-		if r.TVDBID != nil {
+		if r.TVDBID != nil && r.TVDBSource == "" {
 			r.TVDBSource = model.TVDBSourceImport
 		}
 		e, err := lookup(ctx, tx, r.TorrentID)
@@ -257,26 +329,55 @@ func (s *Store) UpsertImportedWithRun(ctx context.Context, rs []model.Release, k
 			st.New++
 			continue
 		}
-		var snS, snL, snC, snObs any
-		if r.Snapshot != nil {
-			snS, snL, snC, snObs = r.Snapshot.Seeders, r.Snapshot.Leechers, r.Snapshot.Completed, unix(r.Snapshot.ObservedAt)
+		var sets []string
+		var args []any
+		fillTMDB := !e.tmdbID.Valid && r.TMDBID != nil
+		if fillTMDB {
+			sets = append(sets, "tmdb_id = ?")
+			args = append(args, *r.TMDBID)
 		}
-		res, err := tx.ExecContext(ctx, `UPDATE releases SET
- tvdb_id = CASE WHEN tvdb_id IS NULL THEN ? ELSE tvdb_id END,
- tvdb_source = CASE WHEN tvdb_id IS NULL AND ? IS NOT NULL THEN 'import' ELSE tvdb_source END,
- infohash = COALESCE(infohash, ?),
- snap_seeders = COALESCE(snap_seeders, ?), snap_leechers = COALESCE(snap_leechers, ?),
- snap_completed = COALESCE(snap_completed, ?), snap_observed_at = COALESCE(snap_observed_at, ?)
- WHERE torrent_id = ? AND ((tvdb_id IS NULL AND ? IS NOT NULL) OR (infohash IS NULL AND ? IS NOT NULL) OR (snap_seeders IS NULL AND ? IS NOT NULL))`,
-			intArg(r.TVDBID), intArg(r.TVDBID), r.Infohash, snS, snL, snC, snObs, r.TorrentID, intArg(r.TVDBID), r.Infohash, snS)
-		if err != nil {
+		if e.tvdbSource != model.TVDBSourceImport {
+			switch {
+			case r.TVDBID != nil && r.TVDBSource == model.TVDBSourceImport:
+				if !e.tvdbID.Valid || e.tvdbID.Int64 != *r.TVDBID || e.tvdbSource != model.TVDBSourceImport {
+					sets = append(sets, "tvdb_id = ?, tvdb_source = ?")
+					args = append(args, *r.TVDBID, model.TVDBSourceImport)
+				}
+			case fillTMDB:
+				tvdbID, mapped, _, err := lookupCatalogueTMDB(ctx, tx, *r.TMDBID)
+				if err != nil {
+					return st, fmt.Errorf("upsert import %d: %w", r.TorrentID, err)
+				}
+				switch {
+				case mapped:
+					if !e.tvdbID.Valid || e.tvdbID.Int64 != tvdbID || e.tvdbSource != model.TVDBSourceCatalogue {
+						sets = append(sets, "tvdb_id = ?, tvdb_source = ?")
+						args = append(args, tvdbID, model.TVDBSourceCatalogue)
+					}
+				case !e.tvdbID.Valid && r.TVDBID != nil:
+					sets = append(sets, "tvdb_id = ?, tvdb_source = ?")
+					args = append(args, *r.TVDBID, r.TVDBSource)
+				}
+			}
+		}
+		if !e.hasInfohash && r.Infohash != nil {
+			sets = append(sets, "infohash = ?")
+			args = append(args, *r.Infohash)
+		}
+		if !e.hasSnapshot && r.Snapshot != nil {
+			sets = append(sets, "snap_seeders = ?, snap_leechers = ?, snap_completed = ?, snap_observed_at = ?")
+			args = append(args, r.Snapshot.Seeders, r.Snapshot.Leechers, r.Snapshot.Completed, unix(r.Snapshot.ObservedAt))
+		}
+		if len(sets) == 0 {
+			st.Duplicate++
+			continue
+		}
+		args = append(args, r.TorrentID)
+		// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
+		if _, err := tx.ExecContext(ctx, `UPDATE releases SET `+strings.Join(sets, ", ")+` WHERE torrent_id = ?`, args...); err != nil {
 			return st, fmt.Errorf("upsert import %d: %w", r.TorrentID, err)
 		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			st.Filled++
-		} else {
-			st.Duplicate++
-		}
+		st.Filled++
 	}
 	if run != nil {
 		if err := saveImportRun(ctx, tx, run(st)); err != nil {
@@ -315,8 +416,8 @@ type tvdbUpdate struct {
 	tvdb int64
 }
 
-func setCatalogueTVDBTx(ctx context.Context, tx *sql.Tx, match func(nameFold, country string) (int64, bool)) (int, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT torrent_id, tvdb_id, tvdb_source, name_fold, country FROM releases WHERE tvdb_source != ?`, model.TVDBSourceImport)
+func setCatalogueTVDBTx(ctx context.Context, tx *sql.Tx, match func(tmdbID *int64, nameFold, country string) (int64, bool)) (int, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT torrent_id, tvdb_id, tvdb_source, tmdb_id, name_fold, country FROM releases WHERE tvdb_source != ?`, model.TVDBSourceImport)
 	if err != nil {
 		return 0, err
 	}
@@ -330,17 +431,23 @@ func setCatalogueTVDBTx(ctx context.Context, tx *sql.Tx, match func(nameFold, co
 			id        int64
 			curTVDB   sql.NullInt64
 			curSource string
+			curTMDB   sql.NullInt64
 			nameFold  string
 			country   string
 		)
-		if err := rows.Scan(&id, &curTVDB, &curSource, &nameFold, &country); err != nil {
+		if err := rows.Scan(&id, &curTVDB, &curSource, &curTMDB, &nameFold, &country); err != nil {
 			_ = rows.Close()
 			return 0, err
+		}
+		var tmdbPtr *int64
+		if curTMDB.Valid {
+			v := curTMDB.Int64
+			tmdbPtr = &v
 		}
 		var wantID int64
 		var ok bool
 		if match != nil {
-			wantID, ok = match(nameFold, country)
+			wantID, ok = match(tmdbPtr, nameFold, country)
 		}
 		if ok {
 			matched++

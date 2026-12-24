@@ -72,7 +72,7 @@ func TestUmbrellaEpisodesReplaceWithCatalogueAtomically(t *testing.T) {
 	if _, err := s.w.ExecContext(ctx, `CREATE TRIGGER fail_tvdb BEFORE UPDATE OF tvdb_id ON releases BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, old[:1], t0.Add(time.Hour), func(string, string) (int64, bool) { return 5, true }); err == nil {
+	if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, old[:1], t0.Add(time.Hour), func(*int64, string, string) (int64, bool) { return 5, true }); err == nil {
 		t.Fatal("expected failure")
 	}
 	if got, _ := s.UmbrellaEpisodes(ctx); !slices.Equal(got, old) {
