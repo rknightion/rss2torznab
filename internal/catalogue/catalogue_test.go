@@ -304,7 +304,8 @@ func TestRefreshFailingAfterCatalogueWriteChangesNothing(t *testing.T) {
 	if _, err := raw.ExecContext(ctx, `CREATE TRIGGER fail_tvdb BEFORE UPDATE OF tvdb_id ON releases BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	trimmed := []byte(`[{"id":1,"title":"Harbour Lights","tvdbId":1001,"seriesType":"standard"}]`)
+	// Change tvdbId so the diff-only refresh (#122) executes an UPDATE on releases and hits fail_tvdb.
+	trimmed := []byte(`[{"id":1,"title":"Harbour Lights","tvdbId":2001,"seriesType":"standard"}]`)
 	c2 := New(st, sonarr(t, trimmed, &mode).URL, testKey)
 	if err := c2.Refresh(ctx); err == nil {
 		t.Fatal("refresh succeeded")
@@ -320,6 +321,171 @@ func TestRefreshFailingAfterCatalogueWriteChangesNothing(t *testing.T) {
 	}
 	if !c.RefreshedAt().Equal(before) || !c2.RefreshedAt().IsZero() {
 		t.Error("RefreshedAt moved")
+	}
+}
+
+func TestRefreshKeepsReleaseStoredDuringRefresh(t *testing.T) {
+	ctx := context.Background()
+	var mode atomic.Int32
+	srv := sonarr(t, fixture(t), &mode)
+	st := openStore(t)
+	seed(t, st, false, 1, "Harbour Lights S12E34 [1080p mp4]", nil)
+
+	c := New(st, srv.URL, testKey)
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate the poller storing a release with its catalogue TVDB id (and an imported
+	// release) between the refresh read and the write transaction on base.
+	baseTime := time.Date(2026, 11, 29, 12, 0, 0, 0, time.UTC)
+	var calls atomic.Int32
+	injected := false
+	c.now = func() time.Time {
+		n := calls.Add(1)
+		if n == 2 && !injected {
+			injected = true
+			prof, err := normalise.ProfileFromConfig(config.Site{ReleaseGroup: "EXAMPLEGRP", CountryTags: []string{"AU"}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			keys := func(r model.Release) model.Keys { return normalise.Parse(r, prof).Keys() }
+			r := model.Release{
+				TorrentID:   2,
+				RawTitle:    "Harbour Lights S12E35 [1080p mp4]",
+				Type:        "HD1080p",
+				SizeBytes:   1 << 30,
+				PublishedAt: baseTime,
+				Source:      "feed:main",
+				FirstSeenAt: baseTime,
+				LastSeenAt:  baseTime,
+				SeenCount:   1,
+			}
+			c.Matcher().Annotate(&r, keys(r))
+			if r.TVDBID == nil || *r.TVDBID != 1001 || r.TVDBSource != model.TVDBSourceCatalogue {
+				t.Fatalf("annotated release = %v, %q; want 1001, catalogue", r.TVDBID, r.TVDBSource)
+			}
+			if _, err := st.UpsertFeedItems(ctx, []model.Release{r}, keys); err != nil {
+				t.Fatal(err)
+			}
+			imp := int64(888)
+			seed(t, st, true, 3, "Unrelated Show S01E01 [1080p mp4]", &imp)
+		}
+		return baseTime.Add(time.Duration(n) * time.Second)
+	}
+
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !injected {
+		t.Fatal("hook did not run during refresh")
+	}
+	if got, src := tvdbOf(t, st, 2); got != 1001 || src != model.TVDBSourceCatalogue {
+		t.Errorf("release 2 stored during refresh: tvdb=%d source=%q, want 1001 %q", got, src, model.TVDBSourceCatalogue)
+	}
+	if got, src := tvdbOf(t, st, 3); got != 888 || src != model.TVDBSourceImport {
+		t.Errorf("imported release 3 stored during refresh: tvdb=%d source=%q, want 888 %q", got, src, model.TVDBSourceImport)
+	}
+}
+
+func TestRefreshDiffOnlyUpdates(t *testing.T) {
+	ctx := context.Background()
+	var mode atomic.Int32
+	path := filepath.Join(t.TempDir(), "rss2torznab.db")
+	st, err := store.Open(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	seed(t, st, false, 1, "Harbour Lights S12E34 [1080p mp4]", nil)  // unchanged (1001 -> 1001)
+	seed(t, st, false, 2, "Still Water S02E01 [1080p mp4]", nil)     // removed (1003 -> 0)
+	seed(t, st, false, 3, "Quiz Night Live S01E01 [1080p mp4]", nil) // changed (1002 -> 2002)
+	seed(t, st, false, 4, "Reef Patrol S01E01 [1080p mp4] [AU]", nil)
+	seed(t, st, false, 5, "Unrelated Show S01E01 [1080p mp4]", nil)
+	imp := int64(999)
+	seed(t, st, true, 6, "Harbour Lights S12E33 [1080p mp4]", &imp)
+
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = raw.Close() }()
+	if _, err := raw.ExecContext(ctx, `
+		CREATE TABLE release_updates (n INTEGER NOT NULL);
+		INSERT INTO release_updates VALUES (0);
+		CREATE TRIGGER count_release_updates AFTER UPDATE ON releases BEGIN
+			UPDATE release_updates SET n = n + 1;
+		END;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	updates := func() int {
+		var n int
+		if err := raw.QueryRowContext(ctx, `SELECT n FROM release_updates`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	resetUpdates := func() {
+		if _, err := raw.ExecContext(ctx, `UPDATE release_updates SET n = 0`); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	firstSeries := []byte(`[
+		{"id":1,"title":"Harbour Lights","tvdbId":1001,"seriesType":"standard"},
+		{"id":2,"title":"Quiz Night Live","tvdbId":1002,"seriesType":"daily"},
+		{"id":3,"title":"Still Water (2015)","tvdbId":1003,"seriesType":"standard"}
+	]`)
+	c := New(st, sonarr(t, firstSeries, &mode).URL, testKey)
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := updates(); got != 3 {
+		t.Fatalf("initial refresh updated %d rows, want 3", got)
+	}
+
+	// An unchanged refresh updates zero releases rows.
+	resetUpdates()
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := updates(); got != 0 {
+		t.Fatalf("unchanged refresh updated %d rows, want 0", got)
+	}
+
+	// Next refresh keeps Harbour Lights (1001), drops Still Water (1003), changes Quiz Night Live (1002->2002),
+	// and adds Reef Patrol (1010); Unrelated Show and imported release 6 are untouched.
+	resetUpdates()
+	secondSeries := []byte(`[
+		{"id":1,"title":"Harbour Lights","tvdbId":1001,"seriesType":"standard"},
+		{"id":2,"title":"Quiz Night Live","tvdbId":2002,"seriesType":"daily"},
+		{"id":4,"title":"Reef Patrol AU","tvdbId":1010,"seriesType":"standard"}
+	]`)
+	c2 := New(st, sonarr(t, secondSeries, &mode).URL, testKey)
+	if err := c2.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := updates(); got != 3 {
+		t.Fatalf("diff refresh updated %d rows, want 3", got)
+	}
+	want := map[int64]struct {
+		id  int64
+		src string
+	}{
+		1: {1001, model.TVDBSourceCatalogue},
+		2: {0, ""},
+		3: {2002, model.TVDBSourceCatalogue},
+		4: {1010, model.TVDBSourceCatalogue},
+		5: {0, ""},
+		6: {999, model.TVDBSourceImport},
+	}
+	for id, w := range want {
+		gotID, gotSrc := tvdbOf(t, st, id)
+		if gotID != w.id || gotSrc != w.src {
+			t.Errorf("release %d: got (%d, %q), want (%d, %q)", id, gotID, gotSrc, w.id, w.src)
+		}
 	}
 }
 

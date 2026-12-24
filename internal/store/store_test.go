@@ -196,8 +196,17 @@ func TestCatalogueTVDBNeverOverwritesImport(t *testing.T) {
 	b.TVDBID = &tv
 	_, _ = s.UpsertFeedItems(ctx, []model.Release{a}, keysFromTitle)
 	_, _ = s.UpsertImported(ctx, []model.Release{b}, keysFromTitle)
-	if err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, nil, nil, t0, map[int64]int64{1: 99, 2: 98}); err != nil {
-		t.Fatal(err)
+	match := func(nameFold, _ string) (int64, bool) {
+		switch nameFold {
+		case " a ":
+			return 99, true
+		case " b ":
+			return 98, true
+		}
+		return 0, false
+	}
+	if matched, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, nil, nil, t0, match); err != nil || matched != 1 {
+		t.Fatalf("matched=%d err=%v", matched, err)
 	}
 	ha, _ := s.Get(ctx, 1)
 	hb, _ := s.Get(ctx, 2)
@@ -217,7 +226,7 @@ func TestReplaceCatalogueUmbrellaAndTVDBIsAtomic(t *testing.T) {
 	d, _ := model.ParseDate("2026-11-28")
 	oldSeries := []Series{{TVDBID: 5, Title: "Old", SeriesType: "standard", TitlesFold: []string{" old "}}}
 	oldEps := []UmbrellaEpisode{{TVDBID: 5, Season: 2026, Episode: 62, AirDate: d, Title: "Old Ep"}}
-	if err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, oldSeries, oldEps, t0, map[int64]int64{1: 5}); err != nil {
+	if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, oldSeries, oldEps, t0, func(string, string) (int64, bool) { return 5, true }); err != nil {
 		t.Fatal(err)
 	}
 	// Make the id update fail after the catalogue and umbrella statements have run.
@@ -226,7 +235,7 @@ func TestReplaceCatalogueUmbrellaAndTVDBIsAtomic(t *testing.T) {
 	}
 	newSeries := []Series{{TVDBID: 6, Title: "New", SeriesType: "standard", TitlesFold: []string{" new "}}}
 	newEps := []UmbrellaEpisode{{TVDBID: 6, Season: 2026, Episode: 1, AirDate: d, Title: "New Ep"}}
-	if err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, newSeries, newEps, t0.Add(time.Hour), map[int64]int64{1: 6}); err == nil {
+	if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, newSeries, newEps, t0.Add(time.Hour), func(string, string) (int64, bool) { return 6, true }); err == nil {
 		t.Fatal("expected failure")
 	}
 	got, at, err := s.Catalogue(ctx)
@@ -240,6 +249,131 @@ func TestReplaceCatalogueUmbrellaAndTVDBIsAtomic(t *testing.T) {
 	h, _ := s.Get(ctx, 1)
 	if h.Release.TVDBID == nil || *h.Release.TVDBID != 5 {
 		t.Fatalf("tvdb id changed: %v", h.Release.TVDBID)
+	}
+}
+
+func TestReplaceCatalogueUmbrellaAndTVDBDiffOnly(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	keysWithCountry := func(r model.Release) model.Keys {
+		k := keysFromTitle(r)
+		if r.TorrentID == 2 {
+			k.Country = "AU"
+		}
+		return k
+	}
+	imp := int64(999)
+	impRel := rel(5, "Keep S01E01")
+	impRel.TVDBID = &imp
+	if _, err := s.UpsertFeedItems(ctx, []model.Release{
+		rel(1, "Keep S01E01"),
+		rel(2, "Change S01E01"),
+		rel(3, "Drop S01E01"),
+		rel(4, "Add S01E01"),
+		rel(6, "Miss S01E01"),
+	}, keysWithCountry); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpsertImported(ctx, []model.Release{impRel}, keysWithCountry); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.w.ExecContext(ctx, `
+		CREATE TABLE release_updates (n INTEGER NOT NULL);
+		INSERT INTO release_updates VALUES (0);
+		CREATE TRIGGER count_release_updates AFTER UPDATE ON releases BEGIN
+			UPDATE release_updates SET n = n + 1;
+		END;
+	`); err != nil {
+		t.Fatal(err)
+	}
+	readUpdates := func() int {
+		var n int
+		if err := s.r.QueryRowContext(ctx, `SELECT n FROM release_updates`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	resetUpdates := func() {
+		if _, err := s.w.ExecContext(ctx, `UPDATE release_updates SET n = 0`); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	match1 := func(nameFold, country string) (int64, bool) {
+		switch nameFold {
+		case " keep ":
+			return 101, true
+		case " change ":
+			if country == "AU" {
+				return 102, true
+			}
+		case " drop ":
+			return 103, true
+		}
+		return 0, false
+	}
+	if matched, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, nil, nil, t0, match1); err != nil || matched != 3 {
+		t.Fatalf("first replace: matched=%d err=%v", matched, err)
+	}
+	if got := readUpdates(); got != 3 {
+		t.Fatalf("first replace updated %d rows, want 3", got)
+	}
+
+	// An unchanged refresh updates zero rows.
+	resetUpdates()
+	if matched, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, nil, nil, t0.Add(time.Minute), match1); err != nil || matched != 3 {
+		t.Fatalf("unchanged replace: matched=%d err=%v", matched, err)
+	}
+	if got := readUpdates(); got != 0 {
+		t.Fatalf("unchanged replace updated %d rows, want 0", got)
+	}
+
+	// Keep 1, change 2 (102->202), remove 3 (103->nil), add 4 (nil->104), leave 5 (import) & 6 (miss).
+	resetUpdates()
+	match2 := func(nameFold, country string) (int64, bool) {
+		switch nameFold {
+		case " keep ":
+			return 101, true
+		case " change ":
+			if country == "AU" {
+				return 202, true
+			}
+		case " add ":
+			return 104, true
+		}
+		return 0, false
+	}
+	if matched, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, nil, nil, t0.Add(2*time.Minute), match2); err != nil || matched != 3 {
+		t.Fatalf("diff replace: matched=%d err=%v", matched, err)
+	}
+	if got := readUpdates(); got != 3 {
+		t.Fatalf("diff replace updated %d rows, want 3", got)
+	}
+
+	want := map[int64]struct {
+		id  int64
+		src string
+	}{
+		1: {101, model.TVDBSourceCatalogue},
+		2: {202, model.TVDBSourceCatalogue},
+		3: {0, ""},
+		4: {104, model.TVDBSourceCatalogue},
+		5: {999, model.TVDBSourceImport},
+		6: {0, ""},
+	}
+	for id, w := range want {
+		h, err := s.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gotID int64
+		if h.Release.TVDBID != nil {
+			gotID = *h.Release.TVDBID
+		}
+		if gotID != w.id || h.Release.TVDBSource != w.src {
+			t.Errorf("release %d: got (%d, %q), want (%d, %q)", id, gotID, h.Release.TVDBSource, w.id, w.src)
+		}
 	}
 }
 

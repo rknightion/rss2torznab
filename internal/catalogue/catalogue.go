@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"math"
 	"net/http"
 	"regexp"
 	"slices"
@@ -360,27 +359,20 @@ func (c *Catalogue) refresh(ctx context.Context) error {
 	}
 	m := NewUmbrellaMatcher(series, c.umbrella, eps)
 
-	hits, err := c.st.Latest(ctx, store.Filter{IncludeGone: true}, math.MaxInt32)
-	if err != nil {
-		return fmt.Errorf("refresh catalogue: read releases: %w: %w", errStore, err)
-	}
-	matches := map[int64]int64{}
-	for _, h := range hits {
-		if h.Release.TVDBSource == model.TVDBSourceImport {
-			continue
-		}
-		if se, ok := m.Match(h.Keys); ok {
-			matches[h.Release.TorrentID] = se.TVDBID
-		}
-	}
 	at := c.now().UTC().Truncate(time.Second)
-	if err := c.st.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, eps, at, matches); err != nil {
+	matched, err := c.st.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, eps, at, func(nameFold, country string) (int64, bool) {
+		if se, ok := m.Match(model.Keys{NameFold: nameFold, Country: country}); ok {
+			return se.TVDBID, true
+		}
+		return 0, false
+	})
+	if err != nil {
 		return fmt.Errorf("refresh catalogue: store: %w: %w", errStore, err)
 	}
 	c.matcher.Store(m)
 	c.at.Store(at.Unix())
-	trace.SpanFromContext(ctx).SetAttributes(semconv.CatalogueSeriesCountKey.Int(len(series)), semconv.CatalogueMatchedReleasesKey.Int(len(matches)))
-	slog.InfoContext(ctx, "catalogue refreshed", "series", len(series), "matched_releases", len(matches), "umbrella_episodes", len(eps))
+	trace.SpanFromContext(ctx).SetAttributes(semconv.CatalogueSeriesCountKey.Int(len(series)), semconv.CatalogueMatchedReleasesKey.Int(matched))
+	slog.InfoContext(ctx, "catalogue refreshed", "series", len(series), "matched_releases", matched, "umbrella_episodes", len(eps))
 	return nil
 }
 
