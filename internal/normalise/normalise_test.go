@@ -134,6 +134,12 @@ func TestGolden(t *testing.T) {
 			if got.Raw != row.raw {
 				t.Errorf("Raw = %q, want passthrough of %q", got.Raw, row.raw)
 			}
+			if got.OK && got.Reason != "" {
+				t.Errorf("Reason = %q on ok title, want empty", got.Reason)
+			}
+			if !got.OK && got.Reason == "" {
+				t.Errorf("Reason is empty on unplaced title")
+			}
 		})
 	}
 }
@@ -291,6 +297,12 @@ func FuzzParse(f *testing.F) {
 		if got.OK && k.Forms == 0 {
 			t.Fatalf("ok but no forms")
 		}
+		if !got.OK && got.Reason == "" {
+			t.Fatalf("not ok but empty Reason: %q", raw)
+		}
+		if got.OK && got.Reason != "" {
+			t.Fatalf("ok but Reason = %q: %q", got.Reason, raw)
+		}
 		for _, form := range Ordered(k.Forms) {
 			if _, ok := Render(got, form, ""); !ok {
 				t.Fatalf("form %s listed but does not render: %q", FormName(form), raw)
@@ -344,5 +356,38 @@ func TestPackTypeComesFromConfig(t *testing.T) {
 	}
 	if flagged.Hash == plain.Hash {
 		t.Errorf("profile hash ignores the pack flag")
+	}
+}
+
+func TestUnplacedReasons(t *testing.T) {
+	p := testProfile(t, nil)
+	tests := []struct {
+		raw        string
+		typ        string
+		wantOK     bool
+		wantReason string
+	}{
+		{"Harbour Lights 2013 Yearly Pack", "SD Pack", false, ReasonPackPhrase},
+		{"Old Whistle Quiz (unreleased 1) VHS TV Rip (416p AC3)", "SD", false, ReasonNoMarker},
+		{"S01E01 [1080p]", "HD1080p", false, ReasonEmptyName},
+		{"Night Owls: Series 45 - Wraith (May 2026) [mp3]", "Radio", false, ReasonSeriesEpisodeNoDate},
+		{"Night Quiz [540p mp4]", "SD", false, ReasonNoForm},
+		{"Harbour Lights S12E34 (Nov 29 2026) [1080p mp4 subs]", "HD1080p", true, ""},
+	}
+	seen := map[string]bool{}
+	for _, tt := range tests {
+		got := Parse(model.Release{RawTitle: tt.raw, Type: tt.typ}, p)
+		if got.OK != tt.wantOK || got.Reason != tt.wantReason {
+			t.Errorf("Parse(%q): OK=%v Reason=%q; want OK=%v Reason=%q", tt.raw, got.OK, got.Reason, tt.wantOK, tt.wantReason)
+		}
+		if !tt.wantOK {
+			if seen[got.Reason] {
+				t.Errorf("duplicate reason %q", got.Reason)
+			}
+			seen[got.Reason] = true
+		}
+	}
+	if len(seen) != 5 {
+		t.Errorf("got %d distinct unplaced reasons, want 5", len(seen))
 	}
 }
