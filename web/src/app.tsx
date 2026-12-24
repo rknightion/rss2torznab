@@ -75,6 +75,7 @@ function Console({ onSignedOut }: { onSignedOut: () => void }) {
   const now = useNow()
   const status = useApi<Status>("status", 30_000)
   const [theme, setTheme] = useTheme()
+  const [signOutError, setSignOutError] = React.useState("")
   const shellRef = React.useRef<HTMLDivElement>(null)
   const section = route.path[0] ?? ""
   const page = PAGES.find((p) => p.path === section)
@@ -98,8 +99,9 @@ function Console({ onSignedOut }: { onSignedOut: () => void }) {
   const lastPoll = s?.feeds.map((f) => f.last_success_at).filter((t) => t !== null).sort().at(-1)
 
   const signOut = () => {
+    setSignOutError("")
     // Without an answer the session may still stand, so the page stays signed in.
-    postJSON("logout").then(onSignedOut, () => status.reload())
+    postJSON("logout").then(onSignedOut, () => setSignOutError("Sign-out was not confirmed. You are still signed in."))
   }
 
   return (
@@ -128,6 +130,11 @@ function Console({ onSignedOut }: { onSignedOut: () => void }) {
             <Button variant="ghost" size="sm" className="-ml-2.5 text-on-nav hover:bg-nav-selected hover:text-on-nav-selected" onClick={signOut}>
               Sign out
             </Button>
+            {signOutError ? (
+              <p role="alert" className="mt-2 rounded-sm bg-fail-soft px-2 py-1.5 text-xs font-medium text-fail">
+                {signOutError}
+              </p>
+            ) : null}
           </div>
         </>
       }

@@ -8,7 +8,7 @@ import { useApi, type ReleasePage, type Status } from "@/lib/api"
 import { count, plural } from "@/lib/format"
 import { clampedPageLink, link, parsePage, withParams } from "@/lib/route"
 import { navigate } from "@/lib/use-route"
-import { Failed, FilterRow, freshness, Loading, Message, Pager, SearchField } from "@/parts/parts"
+import { Failed, FilterRow, freshness, Loading, Message, Pager, SearchField, StaleAlert } from "@/parts/parts"
 import { ReleaseTable } from "@/parts/release-table"
 
 const STATES = [
@@ -36,7 +36,7 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
   const waitingForValidPage = Boolean(redirect || (d && d.items.length === 0 && (list.stale || d.total > 0)))
   const tvdb = params.get("tvdb")
   const liveSummary =
-    !d || waitingForValidPage || (list.error && d.items.length === 0)
+    !d || waitingForValidPage
       ? ""
       : d.total === 0
         ? filtered
@@ -82,14 +82,17 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
         ) : null}
       </FilterRow>
       <TabsContent value={state} className="flex min-h-0 flex-col">
+        {d && list.error && !list.stale && !waitingForValidPage ? <StaleAlert error={list.error} onRetry={list.reload} className="my-2 shrink-0" /> : null}
         {waitingForValidPage ? (
           <Loading />
-        ) : d && d.items.length > 0 ? (
-          <ReleaseTable items={d.items} now={now} fill />
-        ) : list.error ? (
-          <Failed error={list.error} onRetry={list.reload} />
         ) : !d ? (
-          <Loading />
+          list.error ? (
+            <Failed error={list.error} onRetry={list.reload} />
+          ) : (
+            <Loading />
+          )
+        ) : d.items.length > 0 ? (
+          <ReleaseTable items={d.items} now={now} fill />
         ) : filtered ? (
           <Message
             action={

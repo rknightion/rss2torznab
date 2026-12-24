@@ -4,7 +4,7 @@ import { StatusWord } from "@/components/ui/status-word"
 import { useApi, type Loaded, type ReleasePage, type Status } from "@/lib/api"
 import { absolute, count, plural, relative, span } from "@/lib/format"
 import { link } from "@/lib/route"
-import { Cell, DataTable, Failed, Loading, Message, Row, Section, TextLink, TimeCell } from "@/parts/parts"
+import { Cell, DataTable, Failed, Loading, Message, Row, Section, StaleAlert, TextLink, TimeCell } from "@/parts/parts"
 import { ReleaseTable } from "@/parts/release-table"
 
 export function OverviewPage({ status, now }: { status: Loaded<Status>; now: number }) {
@@ -14,6 +14,16 @@ export function OverviewPage({ status, now }: { status: Loaded<Status>; now: num
   const t = s.totals
   return (
     <div>
+      {status.error ? (
+        <StaleAlert
+          error={status.error}
+          onRetry={() => {
+            status.reload()
+            if (latest.error) latest.reload()
+          }}
+          className="mb-3"
+        />
+      ) : null}
       <StatStrip
         stats={[
           { label: "Stored releases", value: count(t.releases), note: `${count(t.served)} served`, href: link("releases") },
@@ -71,11 +81,14 @@ export function OverviewPage({ status, now }: { status: Loaded<Status>; now: num
       </Section>
       <Section title="Latest releases" aside={<TextLink href={link("releases")}>All releases</TextLink>}>
         {latest.data ? (
-          latest.data.items.length ? (
-            <ReleaseTable items={latest.data.items.slice(0, 12)} now={now} />
-          ) : (
-            <Message>Nothing is stored yet. The first poll starts 2 to 10 minutes after the server does.</Message>
-          )
+          <>
+            {!status.error && latest.error ? <StaleAlert error={latest.error} onRetry={latest.reload} className="mx-6 my-3" /> : null}
+            {latest.data.items.length ? (
+              <ReleaseTable items={latest.data.items.slice(0, 12)} now={now} />
+            ) : (
+              <Message>Nothing is stored yet. The first poll starts 2 to 10 minutes after the server does.</Message>
+            )}
+          </>
         ) : latest.error ? (
           <Failed error={latest.error} onRetry={latest.reload} />
         ) : (
