@@ -310,20 +310,6 @@ func (s *Store) SetInfohash(ctx context.Context, id int64, h string) error {
 	return err
 }
 
-// SetCatalogueTVDB replaces every catalogue-sourced TVDB id with matches (torrent id to TVDB id).
-// Import-sourced ids are never touched.
-func (s *Store) SetCatalogueTVDB(ctx context.Context, matches map[int64]int64) error {
-	tx, err := s.w.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := setCatalogueTVDBTx(ctx, tx, matches); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 func setCatalogueTVDBTx(ctx context.Context, tx *sql.Tx, matches map[int64]int64) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE releases SET tvdb_id = NULL, tvdb_source = '' WHERE tvdb_source = 'catalogue'`); err != nil {
 		return err

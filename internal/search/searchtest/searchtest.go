@@ -219,7 +219,6 @@ func Seed(t testing.TB, s *store.Store, specs ...Spec) {
 	ctx := context.Background()
 	keys := map[int64]model.Keys{}
 	var feed, imp []model.Release
-	tv := map[int64]int64{}
 	for _, sp := range specs {
 		typ := sp.Type
 		if typ == "" {
@@ -258,10 +257,11 @@ func Seed(t testing.TB, s *store.Store, specs ...Spec) {
 			}
 			imp = append(imp, r)
 		} else {
-			feed = append(feed, r)
 			if sp.TVDB != 0 {
-				tv[sp.ID] = sp.TVDB
+				v := sp.TVDB
+				r.TVDBID, r.TVDBSource = &v, model.TVDBSourceCatalogue
 			}
+			feed = append(feed, r)
 		}
 	}
 	kf := func(r model.Release) model.Keys { return keys[r.TorrentID] }
@@ -272,11 +272,6 @@ func Seed(t testing.TB, s *store.Store, specs ...Spec) {
 	}
 	if len(imp) > 0 {
 		if _, err := s.UpsertImported(ctx, imp, kf); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(tv) > 0 {
-		if err := s.SetCatalogueTVDB(ctx, tv); err != nil {
 			t.Fatal(err)
 		}
 	}
