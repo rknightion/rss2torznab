@@ -221,3 +221,104 @@ func TestStrandIsServedOnlyAsItsEpisode(t *testing.T) {
 		}
 	}
 }
+
+type itemSnapshot struct {
+	id       int64
+	title    string
+	form     model.FormSet
+	formName string
+	guid     string
+}
+
+func snapshotItems(items []search.Item) []itemSnapshot {
+	out := make([]itemSnapshot, len(items))
+	for i, it := range items {
+		out[i] = itemSnapshot{
+			id:       it.Release.TorrentID,
+			title:    it.Title,
+			form:     it.Form,
+			formName: it.FormName(),
+			guid:     it.GUID(),
+		}
+	}
+	return out
+}
+
+func assertPaginatedEquivalence(t *testing.T, s *search.Searcher, rend *countingRenderer, p search.Params, pageSize int, wantTotal int) {
+	t.Helper()
+	rend.calls = nil
+	fullP := p
+	fullP.Offset, fullP.Limit = 0, search.MaxLimit
+	full := do(t, s, fullP)
+	if full.Total != wantTotal || len(full.Items) != wantTotal {
+		t.Fatalf("full query: len=%d total=%d, want %d", len(full.Items), full.Total, wantTotal)
+	}
+
+	var paged []itemSnapshot
+	for off := 0; off < wantTotal+pageSize; off += pageSize {
+		rend.calls = nil
+		q := p
+		q.Offset, q.Limit = off, pageSize
+		page := do(t, s, q)
+		if page.Total != wantTotal || page.Offset != off {
+			t.Fatalf("offset %d: total=%d offset=%d, want total=%d", off, page.Total, page.Offset, wantTotal)
+		}
+		var wantRender []int64
+		for _, it := range page.Items {
+			if it.Umbrella == nil && it.Form != 0 {
+				wantRender = append(wantRender, it.Release.TorrentID)
+			}
+		}
+		if !slices.Equal(rend.calls, wantRender) {
+			t.Fatalf("offset %d: Render called for %v, want %v", off, rend.calls, wantRender)
+		}
+		paged = append(paged, snapshotItems(page.Items)...)
+	}
+	if !slices.Equal(paged, snapshotItems(full.Items)) {
+		t.Fatalf("paged items %+v != full items %+v", paged, snapshotItems(full.Items))
+	}
+}
+
+func TestNonRSSPaginationAcrossTVDBStrandAndUmbrella(t *testing.T) {
+	t.Run("acceptTVDB", func(t *testing.T) {
+		cat := searchtest.Catalogue{Series: []store.Series{
+			{TVDBID: 5, Title: "Utopia (2014)", SeriesType: "daily", TitlesFold: []string{" utopia 2014 ", " utopia "}},
+		}}
+		rend := &countingRenderer{}
+		s := newSearcherWithRenderer(t, rend, cat, search.Options{},
+			searchtest.Spec{ID: 1, Name: "utopia", Season: I(2), Ep: I(1), Air: "2014-01-01", Forms: std | daily},
+			searchtest.Spec{ID: 2, Name: "utopia", Country: "AU", Season: I(4), Ep: I(7), Air: "2026-11-01", Forms: std | daily},
+			searchtest.Spec{ID: 3, Name: "utopia", Season: I(2), Ep: I(2), Air: "2014-01-02", Forms: std | daily},
+			searchtest.Spec{ID: 4, Name: "utopia", Season: I(2), Ep: I(3), Air: "2014-01-03", Forms: std | daily},
+			searchtest.Spec{ID: 5, Name: "utopia au", Season: I(4), Ep: I(8), Forms: std, Imported: true, TVDB: 5},
+			searchtest.Spec{ID: 6, Name: "utopia", Country: "NZ", Season: I(1), Ep: I(1), Air: "2026-11-02", Forms: std | daily},
+			searchtest.Spec{ID: 7, Name: "utopia", Season: I(2), Ep: I(4), Air: "2014-01-04", Forms: std | daily},
+		)
+		assertPaginatedEquivalence(t, s, rend, search.Params{T: "tvsearch", TVDBID: i64(5)}, 2, 5)
+	})
+
+	t.Run("strand and umbrella", func(t *testing.T) {
+		const custody = int64(88)
+		m := catalogue.NewUmbrellaMatcher(
+			[]store.Series{{TVDBID: custody, Title: "Night Custody", SeriesType: "standard", TitlesFold: []string{" night custody "}}},
+			[]int64{custody},
+			[]store.UmbrellaEpisode{
+				{TVDBID: custody, Season: 2023, Episode: 1, AirDate: model.Date{Year: 2023, Month: 12, Day: 10}, Title: "Case One"},
+				{TVDBID: custody, Season: 2023, Episode: 2, AirDate: model.Date{Year: 2023, Month: 12, Day: 11}, Title: "Case Two"},
+				{TVDBID: custody, Season: 2023, Episode: 3, AirDate: model.Date{Year: 2023, Month: 12, Day: 12}, Title: "Case Three"},
+			})
+		rend := &countingRenderer{}
+		s := newSearcherWithRenderer(t, rend, searchtest.Live{M: func() *catalogue.Matcher { return m }}, search.Options{},
+			searchtest.Spec{ID: 1, Name: "night custody", Season: I(11), Ep: I(1), Air: "2023-12-10", Forms: std | daily, TVDB: custody},
+			searchtest.Spec{ID: 2, Name: "night custody", Season: I(9), Pack: true, Forms: pack, TVDB: custody},
+			searchtest.Spec{ID: 3, Name: "night custody", Air: "2022-01-01", Forms: daily, TVDB: custody},
+			searchtest.Spec{ID: 4, Name: "night custody", Season: I(11), Ep: I(2), Air: "2023-12-11", Forms: std | daily, TVDB: custody},
+			searchtest.Spec{ID: 5, Name: "case three", Air: "2023-12-12", Forms: daily | one},
+			searchtest.Spec{ID: 6, Name: "night custody", Air: "2022-01-02", Forms: daily, TVDB: custody},
+		)
+		// tvdbid without season: exercises strand umbrella matches, suppressed pack, and unmatched daily fallbacks.
+		assertPaginatedEquivalence(t, s, rend, search.Params{T: "tvsearch", TVDBID: i64(custody)}, 2, 4)
+		// tvdbid with season: exercises strand umbrella matches plus umbrellaSearch appending non-strand episode 5.
+		assertPaginatedEquivalence(t, s, rend, search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(2023)}, 2, 3)
+	})
+}

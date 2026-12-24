@@ -297,7 +297,7 @@ func (s *Searcher) Do(ctx context.Context, p Params) (Result, error) {
 	if !ok {
 		return res, nil
 	}
-	var items []Item
+	var plans []itemPlan
 	if pl.shape == shapeRSS {
 		// A release can emit no item (a strand's own pack), so read on until the page is full.
 		var hits []store.Hit
@@ -307,14 +307,14 @@ func (s *Searcher) Do(ctx context.Context, p Params) (Result, error) {
 			if hits, err = s.st.Latest(ctx, filter, n); err != nil {
 				return res, err
 			}
-			items = s.expand(hits, pl)
-			if len(items) >= offset+limit || len(hits) < n {
+			plans = s.expand(hits, pl)
+			if len(plans) >= offset+limit || len(hits) < n {
 				break
 			}
 		}
 		if len(hits) < n {
 			// The whole filtered store was read, so the count is exact.
-			res.Total = len(items)
+			res.Total = len(plans)
 		} else {
 			// An upper estimate: it counts a catalogue-matched twin as two items, and an umbrella
 			// match whose title cannot be rendered as one.
@@ -322,25 +322,25 @@ func (s *Searcher) Do(ctx context.Context, p Params) (Result, error) {
 			if err != nil {
 				return res, err
 			}
-			res.Total = max(total, len(items))
+			res.Total = max(total, len(plans))
 		}
 	} else {
 		hits, err := s.st.Search(ctx, pl.q)
 		if err != nil {
 			return res, err
 		}
-		items = s.expand(hits, pl)
-		extra, err := s.umbrellaSearch(ctx, p, filter, items)
+		plans = s.expand(hits, pl)
+		extra, err := s.umbrellaSearch(ctx, p, filter, plans)
 		if err != nil {
 			return res, err
 		}
-		items = append(items, extra...)
-		res.Total = len(items)
+		plans = append(plans, itemPlans(extra)...)
+		res.Total = len(plans)
 	}
-	if offset >= len(items) {
+	if offset >= len(plans) {
 		return res, nil
 	}
-	res.Items = items[offset:min(len(items), offset+limit)]
+	res.Items = s.renderPage(plans[offset:min(len(plans), offset+limit)])
 	return res, nil
 }
 
@@ -418,11 +418,46 @@ func (s *Searcher) umbrellaCount(ctx context.Context, f store.Filter, base strin
 	return n, nil
 }
 
+type itemPlan struct {
+	item Item
+	echo string
+}
+
+func itemPlans(items []Item) []itemPlan {
+	if len(items) == 0 {
+		return nil
+	}
+	out := make([]itemPlan, len(items))
+	for i, it := range items {
+		out[i] = itemPlan{item: it}
+	}
+	return out
+}
+
+// renderPage renders the titles of the items on the returned page. Umbrella items are already
+// rendered (a failed episode render drops the item, which affects Total), and form-0 releases keep
+// their raw title.
+func (s *Searcher) renderPage(page []itemPlan) []Item {
+	out := make([]Item, len(page))
+	for i, p := range page {
+		it := p.item
+		if it.Umbrella == nil && it.Form != 0 {
+			if t, ok := s.rend.Render(it.Release, it.Keys, it.Form, p.echo); ok {
+				it.Title = t
+			} else {
+				it.Form = 0
+			}
+		}
+		out[i] = it
+	}
+	return out
+}
+
 // umbrellaSearch answers a tvsearch for an umbrella series, named by tvdbid or by a title or alias
 // in q, with a season and optionally a numeric episode: the releases matching those episodes, each
-// served as the umbrella series' episode. Releases already in items are left out. Any other request
+// served as the umbrella series' episode. Releases already in plans are left out. Any other request
 // gets nothing.
-func (s *Searcher) umbrellaSearch(ctx context.Context, p Params, f store.Filter, items []Item) ([]Item, error) {
+func (s *Searcher) umbrellaSearch(ctx context.Context, p Params, f store.Filter, plans []itemPlan) ([]Item, error) {
 	if s.umb == nil || p.T != "tvsearch" || p.Season == nil || (p.Ep != nil && p.Ep.IsDate) {
 		return nil, nil
 	}
@@ -465,8 +500,8 @@ func (s *Searcher) umbrellaSearch(ctx context.Context, p Params, f store.Filter,
 		return nil, err
 	}
 	seen := map[int64]bool{}
-	for _, it := range items {
-		seen[it.Release.TorrentID] = true
+	for _, pl := range plans {
+		seen[pl.item.Release.TorrentID] = true
 	}
 	var out []Item
 	for _, h := range hits {
@@ -621,22 +656,22 @@ func (s *Searcher) plan(p Params, f store.Filter) (plan, bool) {
 
 func pad(s string) string { return " " + strings.TrimSpace(s) + " " }
 
-// expand turns hits into items in order: each release's forms in a fixed order, and in RSS its
+// expand turns hits into item plans in order: each release's forms in a fixed order, and in RSS its
 // umbrella item after them.
-func (s *Searcher) expand(hits []store.Hit, pl plan) []Item {
-	items := make([]Item, 0, len(hits))
+func (s *Searcher) expand(hits []store.Hit, pl plan) []itemPlan {
+	plans := make([]itemPlan, 0, len(hits))
 	for _, h := range hits {
 		if !s.acceptTVDB(h, pl) {
 			continue
 		}
-		items = append(items, s.itemsFor(h, pl)...)
+		plans = append(plans, s.itemsFor(h, pl)...)
 		if pl.shape == shapeRSS {
 			if s.umb != nil && !s.umb.IsStrand(h) {
-				items = append(items, s.umbrellaItems(h)...)
+				plans = append(plans, itemPlans(s.umbrellaItems(h))...)
 			}
 		}
 	}
-	return items
+	return plans
 }
 
 // acceptTVDB applies the catalogue's country rule to name matches in an id search: a country-tagged
@@ -656,10 +691,10 @@ func (s *Searcher) acceptTVDB(h store.Hit, pl plan) bool {
 	return pl.titles[want]
 }
 
-func (s *Searcher) itemsFor(h store.Hit, pl plan) []Item {
+func (s *Searcher) itemsFor(h store.Hit, pl plan) []itemPlan {
 	if s.umb != nil && s.umb.IsStrand(h) {
 		if items := s.umbrellaItems(h); len(items) > 0 {
-			return items
+			return itemPlans(items)
 		}
 		// Unmatched: Sonarr would read its season as TVDB or scene numbering and take a wrong episode.
 		h.Keys.Forms &^= model.FormStandard | model.FormPack
@@ -679,17 +714,12 @@ func (s *Searcher) itemsFor(h store.Hit, pl plan) []Item {
 		}
 	}
 	forms := chooseForms(pl.shape, h.Keys.Forms, seriesType, typed)
-	out := make([]Item, 0, len(forms))
+	out := make([]itemPlan, 0, len(forms))
 	for _, f := range forms {
-		it := Item{Release: h.Release, Keys: h.Keys, Form: f, Title: h.Release.RawTitle}
-		if f != 0 {
-			if t, ok := s.rend.Render(h.Release, h.Keys, f, echo); ok {
-				it.Title = t
-			} else {
-				it.Form = 0
-			}
-		}
-		out = append(out, it)
+		out = append(out, itemPlan{
+			item: Item{Release: h.Release, Keys: h.Keys, Form: f, Title: h.Release.RawTitle},
+			echo: echo,
+		})
 	}
 	return out
 }

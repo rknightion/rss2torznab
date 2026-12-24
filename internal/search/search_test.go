@@ -29,7 +29,26 @@ var testTypes = map[string]int{
 	"HD2160p": search.CatUHD, "HD2160p Pack": search.CatUHD,
 }
 
+type countingRenderer struct {
+	searchtest.Renderer
+	calls []int64
+	fail  func(model.Release) bool
+}
+
+func (r *countingRenderer) Render(rel model.Release, k model.Keys, form model.FormSet, name string) (string, bool) {
+	r.calls = append(r.calls, rel.TorrentID)
+	if r.fail != nil && r.fail(rel) {
+		return "", false
+	}
+	return r.Renderer.Render(rel, k, form, name)
+}
+
 func newSearcher(t *testing.T, cat search.Catalogue, opts search.Options, specs ...searchtest.Spec) *search.Searcher {
+	t.Helper()
+	return newSearcherWithRenderer(t, searchtest.Renderer{}, cat, opts, specs...)
+}
+
+func newSearcherWithRenderer(t *testing.T, rend search.Renderer, cat search.Catalogue, opts search.Options, specs ...searchtest.Spec) *search.Searcher {
 	t.Helper()
 	st := searchtest.Open(t)
 	searchtest.Seed(t, st, specs...)
@@ -39,7 +58,7 @@ func newSearcher(t *testing.T, cat search.Catalogue, opts search.Options, specs 
 	if opts.CountryTags == nil {
 		opts.CountryTags = []string{"AU", "NZ", "CA"}
 	}
-	return search.New(st, searchtest.Fold, searchtest.Renderer{}, cat, opts)
+	return search.New(st, searchtest.Fold, rend, cat, opts)
 }
 
 func do(t *testing.T, s *search.Searcher, p search.Params) search.Result {
@@ -426,5 +445,110 @@ func TestLongQueryIsBounded(t *testing.T) {
 	r := do(t, s, search.Params{Q: strings.Repeat("alpha show ", 3000)})
 	if got := brief(r); !slices.Equal(got, []string{"1:standard"}) {
 		t.Errorf("repeated words: %v, want [1:standard]", got)
+	}
+}
+
+func itemIDs(r search.Result) []int64 {
+	ids := make([]int64, len(r.Items))
+	for i, it := range r.Items {
+		ids[i] = it.Release.TorrentID
+	}
+	return ids
+}
+
+func TestNonRSSSearchRendersOnlyReturnedPage(t *testing.T) {
+	var specs []searchtest.Spec
+	for id := int64(1); id <= 250; id++ {
+		specs = append(specs, searchtest.Spec{ID: id, Name: "bulk show", Season: I(1), Ep: I(int(id)), Forms: std})
+	}
+	rend := &countingRenderer{}
+	s := newSearcherWithRenderer(t, rend, nil, search.Options{}, specs...)
+
+	for _, c := range []struct {
+		offset  int
+		wantLen int
+	}{
+		{0, 100},
+		{100, 100},
+		{200, 50},
+		{300, 0},
+	} {
+		rend.calls = nil
+		res := do(t, s, search.Params{T: "search", Q: "bulk", Offset: c.offset, Limit: 100})
+		if len(res.Items) != c.wantLen || res.Total != 250 {
+			t.Fatalf("offset %d: len=%d total=%d, want len=%d total=250", c.offset, len(res.Items), res.Total, c.wantLen)
+		}
+		if !slices.Equal(rend.calls, itemIDs(res)) {
+			t.Fatalf("offset %d: Render called for %v, want %v", c.offset, rend.calls, itemIDs(res))
+		}
+	}
+
+	// Country-rejected hits under acceptTVDB and off-page matches must not be rendered either.
+	cat := searchtest.Catalogue{Series: []store.Series{
+		{TVDBID: 5, Title: "Utopia (2014)", SeriesType: "standard", TitlesFold: []string{" utopia 2014 ", " utopia "}},
+	}}
+	var tvdbSpecs []searchtest.Spec
+	for id := int64(1); id <= 10; id++ {
+		tvdbSpecs = append(tvdbSpecs, searchtest.Spec{ID: id, Name: "utopia", Season: I(1), Ep: I(int(id)), Forms: std})
+	}
+	for id := int64(11); id <= 15; id++ {
+		tvdbSpecs = append(tvdbSpecs, searchtest.Spec{ID: id, Name: "utopia", Country: "AU", Season: I(1), Ep: I(int(id)), Forms: std})
+	}
+	rend.calls = nil
+	tvdbS := newSearcherWithRenderer(t, rend, cat, search.Options{}, tvdbSpecs...)
+	res := do(t, tvdbS, search.Params{T: "tvsearch", TVDBID: i64(5), Offset: 2, Limit: 3})
+	if res.Total != 10 || !slices.Equal(itemIDs(res), []int64{8, 7, 6}) {
+		t.Fatalf("tvdb page: total=%d ids=%v", res.Total, itemIDs(res))
+	}
+	if !slices.Equal(rend.calls, []int64{8, 7, 6}) {
+		t.Fatalf("tvdb Render calls=%v, want [8 7 6]", rend.calls)
+	}
+}
+
+func TestNonRSSRenderFailureServesRawTitleWithSameGUID(t *testing.T) {
+	rend := &countingRenderer{
+		fail: func(rel model.Release) bool {
+			return rel.TorrentID == 1 || rel.TorrentID == 2 || rel.TorrentID == 4
+		},
+	}
+	s := newSearcherWithRenderer(t, rend, nil, search.Options{},
+		searchtest.Spec{ID: 1, Name: "render fail", Season: I(1), Ep: I(1), Forms: std},
+		searchtest.Spec{ID: 2, Name: "render fail", Season: I(1), Ep: I(2), Air: "2026-11-29", Forms: std | daily},
+		searchtest.Spec{ID: 3, Name: "render fail", Season: I(1), Ep: I(3), Forms: std},
+		searchtest.Spec{ID: 4, Name: "render fail", Season: I(1), Ep: I(4), Forms: std},
+	)
+
+	// Off-page failures stay counted in Total and do not invoke Render.
+	rend.calls = nil
+	p0 := do(t, s, search.Params{T: "search", Q: "render fail", Offset: 0, Limit: 2})
+	if p0.Total != 4 || !slices.Equal(rend.calls, []int64{4, 3}) {
+		t.Fatalf("page 0: total=%d calls=%v", p0.Total, rend.calls)
+	}
+	if p0.Items[0].Form != 0 || p0.Items[0].FormName() != "standard" || p0.Items[0].Title != "render fail raw 4" || p0.Items[0].GUID() != "rss2torznab-4" {
+		t.Fatalf("failed on-page item: %+v guid=%s", p0.Items[0], p0.Items[0].GUID())
+	}
+	if p0.Items[1].Form != std || p0.Items[1].Title != "Render.Fail.S01E03.1080p.HDTV.h264-GRP" {
+		t.Fatalf("ok on-page item: %+v", p0.Items[1])
+	}
+
+	// Second page surfaces ID 1 with raw title, form 0 and plain GUID.
+	rend.calls = nil
+	p1 := do(t, s, search.Params{T: "search", Q: "render fail", Offset: 2, Limit: 2})
+	if p1.Total != 4 || !slices.Equal(rend.calls, []int64{2, 1}) {
+		t.Fatalf("page 1: total=%d calls=%v", p1.Total, rend.calls)
+	}
+	if p1.Items[1].Form != 0 || p1.Items[1].Title != "render fail raw 1" || p1.Items[1].GUID() != "rss2torznab-1" {
+		t.Fatalf("failed standard item: %+v guid=%s", p1.Items[1], p1.Items[1].GUID())
+	}
+
+	// A date search selects FormDaily (not firstForm), and a failed render still falls back to
+	// form 0 with the plain GUID rather than a -daily suffix.
+	rend.calls = nil
+	dres := do(t, s, search.Params{T: "tvsearch", Q: "render fail", Season: I(2026), Ep: ep(t, "11/29")})
+	if len(dres.Items) != 1 || dres.Total != 1 || !slices.Equal(rend.calls, []int64{2}) {
+		t.Fatalf("date search: len=%d total=%d calls=%v", len(dres.Items), dres.Total, rend.calls)
+	}
+	if it := dres.Items[0]; it.Form != 0 || it.FormName() != "standard" || it.Title != "render fail raw 2" || it.GUID() != "rss2torznab-2" {
+		t.Fatalf("failed daily item: %+v guid=%s", it, it.GUID())
 	}
 }
