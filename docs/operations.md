@@ -107,6 +107,6 @@ These signals say most about the health of the service:
 - `rss2torznab.gate.blocked` is above 0 while the site gate is blocked.
 - `rss2torznab.polls` by `rss2torznab.poll.result` shows the cause of failed polls, and `rss2torznab.gaps` counts gaps.
 - `rss2torznab.downloads` by `rss2torznab.download.result` shows how grabs end.
-- `rss2torznab.normalise.fallback` counts titles served raw.
+- `rss2torznab.releases.unplaced` shows how many stored releases the normaliser could not place.
 
 The container health check and `/health` answer 200 even when a feed is stale or the gate is blocked, on purpose. Alert on the last success time and the gate state instead.

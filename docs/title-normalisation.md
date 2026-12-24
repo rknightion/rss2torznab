@@ -54,7 +54,7 @@ The country tag is added to standard, daily and pack names. `REPACK` is added to
 
 ## Resolution, source and codec
 
-The parser reads these from the bracketed extras and the site type. When it finds nothing it fills a default, where one exists, and records that it did. The [web interface](web-interface.md) shows the default as "assumed", and the `rss2torznab.normalise.defaulted` metric counts it.
+The parser reads these from the bracketed extras and the site type. When it finds nothing it fills a default, where one exists, and records that it did. The [web interface](web-interface.md) shows the default as "assumed".
 
 | Part | Read from the extras | Default |
 | --- | --- | --- |
@@ -72,7 +72,7 @@ Search does not use the rendered name. It matches a folded form instead: lower c
 
 ## Titles that cannot be placed
 
-A title that has none of an episode number, an air date, a year or a season-pack marker cannot be placed. It is stored and still found by text search through its cleaned name, but it is served exactly as the site wrote it. The [web interface](web-interface.md) lists these as "Not recognised", and the `rss2torznab.normalise.fallback` metric counts them. If many titles land here, check `site.title_strip` and the other title settings.
+A title that has none of an episode number, an air date, a year or a season-pack marker cannot be placed. It is stored and still found by text search through its cleaned name, but it is served exactly as the site wrote it. The [web interface](web-interface.md) lists these as "Not recognised", and the `rss2torznab.releases.unplaced` gauge tracks how many are in the store. If many titles land here, check `site.title_strip` and the other title settings.
 
 ## Which form a request receives
 

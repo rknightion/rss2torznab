@@ -69,19 +69,6 @@ const FeedItemsKey = attribute.Key("rss2torznab.feed.items")
 // FeedNewItemsKey is rss2torznab.feed.new_items: Items in one feed reply that were new releases.
 const FeedNewItemsKey = attribute.Key("rss2torznab.feed.new_items")
 
-// NormaliseFieldKey is rss2torznab.normalise.field: A title field the normaliser filled with a default.
-const NormaliseFieldKey = attribute.Key("rss2torznab.normalise.field")
-
-// Values of rss2torznab.normalise.field.
-var (
-	// NormaliseFieldResolution is the value "resolution": The resolution.
-	NormaliseFieldResolution = NormaliseFieldKey.String("resolution")
-	// NormaliseFieldSource is the value "source": The source, such as HDTV.
-	NormaliseFieldSource = NormaliseFieldKey.String("source")
-	// NormaliseFieldCodec is the value "codec": The video codec.
-	NormaliseFieldCodec = NormaliseFieldKey.String("codec")
-)
-
 // PollResultKey is rss2torznab.poll.result: How one feed poll ended.
 const PollResultKey = attribute.Key("rss2torznab.poll.result")
 

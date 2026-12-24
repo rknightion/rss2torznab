@@ -92,4 +92,10 @@ func TestTotals(t *testing.T) {
 	if got, err := empty.Totals(context.Background(), browseServing, searchtest.Base); err != nil || got != (store.Totals{}) {
 		t.Fatalf("empty store: %+v, %v", got, err)
 	}
+	if n, err := s.CountUnplaced(context.Background()); err != nil || n != 1 {
+		t.Fatalf("CountUnplaced: %d, %v; want 1", n, err)
+	}
+	if n, err := empty.CountUnplaced(context.Background()); err != nil || n != 0 {
+		t.Fatalf("empty CountUnplaced: %d, %v; want 0", n, err)
+	}
 }

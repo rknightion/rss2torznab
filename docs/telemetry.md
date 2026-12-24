@@ -28,10 +28,9 @@ attribute below is a bounded enum or a configured low-cardinality name, so each 
 | `rss2torznab.gate.blocked` | gauge | `s` |  | Seconds until the tracker gate unblocks; 0 when it is open. |
 | `rss2torznab.gate.wait.duration` | histogram | `s` | `rss2torznab.tracker.purpose` | Time a tracker request waited at the gate before it was sent. |
 | `rss2torznab.items` | counter | `{item}` | `io.m7kni.exporter.collector.name`, `rss2torznab.feed.item.outcome` | Feed items by what storing them did. |
-| `rss2torznab.normalise.defaulted` | counter | `{title}` | `rss2torznab.normalise.field` | Rendered titles with a field filled by default, counted per field. |
-| `rss2torznab.normalise.fallback` | counter | `{title}` |  | Titles served raw because the normaliser could not place them. |
 | `rss2torznab.polls` | counter | `{poll}` | `io.m7kni.exporter.collector.name`, `rss2torznab.poll.result` | Feed poll attempts by result. |
 | `rss2torznab.releases` | gauge | `{release}` |  | Releases in the store. |
+| `rss2torznab.releases.unplaced` | gauge | `{release}` |  | Stored releases the normaliser could not place. |
 | `rss2torznab.renames` | counter | `{torrent}` | `rss2torznab.rename.result` | Grabbed torrents to rename in qBittorrent, by how that ended. |
 | `rss2torznab.torznab.queries` | counter | `{query}` | `rss2torznab.torznab.function`, `rss2torznab.torznab.result` | Torznab queries by function and result. |
 | `rss2torznab.tracker.request.duration` | histogram | `s` | `rss2torznab.tracker.purpose`, `rss2torznab.tracker.reply_class` | Time from sending a tracker request to reading its reply, excluding the gate wait. |
@@ -162,16 +161,6 @@ Type `int`, for example `50`.
 
 Items in one feed reply that were new releases.
 Type `int`, for example `2`.
-
-### `rss2torznab.normalise.field`
-
-A title field the normaliser filled with a default.
-
-| Value | Meaning |
-| --- | --- |
-| `resolution` | The resolution. |
-| `source` | The source, such as HDTV. |
-| `codec` | The video codec. |
 
 ### `rss2torznab.poll.result`
 

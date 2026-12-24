@@ -186,7 +186,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	for _, t := range cfg.Site.Types {
 		typeCats[t.Name] = t.Category
 	}
-	srch := search.New(st, normalise.Fold, renderer{prof, m}, catIface, search.Options{
+	srch := search.New(st, normalise.Fold, renderer{prof}, catIface, search.Options{
 		TypeCategories:     typeCats,
 		CountryTags:        cfg.Site.CountryTags,
 		ExcludeCategoryIDs: cfg.Site.ExcludeCategories,
@@ -297,20 +297,15 @@ func pruneBackups(dir string, keep int, log *slog.Logger) {
 	}
 }
 
-// renderer adapts the normaliser to search.Renderer and counts fallbacks and defaulted fields.
+// renderer adapts the normaliser to search.Renderer.
 type renderer struct {
 	prof normalise.Profile
-	m    *metrics
 }
 
 func (r renderer) Render(rel model.Release, _ model.Keys, form model.FormSet, name string) (string, bool) {
 	p := normalise.Parse(rel, r.prof)
 	if !p.OK {
-		r.m.fallback.Add(context.Background(), 1)
 		return "", false
-	}
-	for _, f := range p.Defaulted {
-		r.m.defaulted.Add(context.Background(), 1, metric.WithAttributes(semconv.NormaliseFieldKey.String(f)))
 	}
 	return normalise.Render(p, form, name)
 }
@@ -362,7 +357,7 @@ var (
 )
 
 type metrics struct {
-	queries, downloads, renames, fallback, defaulted metric.Int64Counter
+	queries, downloads, renames metric.Int64Counter
 }
 
 func newMetrics(st *store.Store, gate *ratelimit.Gate, cat *catalogue.Catalogue) *metrics {
@@ -372,21 +367,23 @@ func newMetrics(st *store.Store, gate *ratelimit.Gate, cat *catalogue.Catalogue)
 	m.queries, _ = mt.Int64Counter(semconv.TorznabQueriesName, metric.WithUnit(semconv.TorznabQueriesUnit), metric.WithDescription(semconv.TorznabQueriesDescription))
 	m.downloads, _ = mt.Int64Counter(semconv.DownloadsName, metric.WithUnit(semconv.DownloadsUnit), metric.WithDescription(semconv.DownloadsDescription))
 	m.renames, _ = mt.Int64Counter(semconv.RenamesName, metric.WithUnit(semconv.RenamesUnit), metric.WithDescription(semconv.RenamesDescription))
-	m.fallback, _ = mt.Int64Counter(semconv.NormaliseFallbackName, metric.WithUnit(semconv.NormaliseFallbackUnit), metric.WithDescription(semconv.NormaliseFallbackDescription))
-	m.defaulted, _ = mt.Int64Counter(semconv.NormaliseDefaultedName, metric.WithUnit(semconv.NormaliseDefaultedUnit), metric.WithDescription(semconv.NormaliseDefaultedDescription))
 	releases, _ := mt.Int64ObservableGauge(semconv.ReleasesName, metric.WithUnit(semconv.ReleasesUnit), metric.WithDescription(semconv.ReleasesDescription))
+	unplaced, _ := mt.Int64ObservableGauge(semconv.ReleasesUnplacedName, metric.WithUnit(semconv.ReleasesUnplacedUnit), metric.WithDescription(semconv.ReleasesUnplacedDescription))
 	blocked, _ := mt.Float64ObservableGauge(semconv.GateBlockedName, metric.WithUnit(semconv.GateBlockedUnit), metric.WithDescription(semconv.GateBlockedDescription))
 	series, _ := mt.Int64ObservableGauge(semconv.CatalogueSeriesName, metric.WithUnit(semconv.CatalogueSeriesUnit), metric.WithDescription(semconv.CatalogueSeriesDescription))
 	_, _ = mt.RegisterCallback(func(ctx context.Context, o metric.Observer) error {
 		if n, err := st.Count(ctx); err == nil {
 			o.ObserveInt64(releases, int64(n))
 		}
+		if n, err := st.CountUnplaced(ctx); err == nil {
+			o.ObserveInt64(unplaced, int64(n))
+		}
 		o.ObserveFloat64(blocked, max(0, time.Until(gate.State().BlockedUntil).Seconds()))
 		if cat != nil {
 			o.ObserveInt64(series, int64(cat.Matcher().Len()))
 		}
 		return nil
-	}, releases, blocked, series)
+	}, releases, unplaced, blocked, series)
 	return m
 }
 

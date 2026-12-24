@@ -80,21 +80,6 @@ const (
 	ItemsDescription = "Feed items by what storing them did."
 )
 
-// NormaliseDefaulted is the counter rss2torznab.normalise.defaulted: Rendered titles with a field filled by default, counted per field.
-// Attributes: rss2torznab.normalise.field.
-const (
-	NormaliseDefaultedName        = "rss2torznab.normalise.defaulted"
-	NormaliseDefaultedUnit        = "{title}"
-	NormaliseDefaultedDescription = "Rendered titles with a field filled by default, counted per field."
-)
-
-// NormaliseFallback is the counter rss2torznab.normalise.fallback: Titles served raw because the normaliser could not place them.
-const (
-	NormaliseFallbackName        = "rss2torznab.normalise.fallback"
-	NormaliseFallbackUnit        = "{title}"
-	NormaliseFallbackDescription = "Titles served raw because the normaliser could not place them."
-)
-
 // Polls is the counter rss2torznab.polls: Feed poll attempts by result.
 // Attributes: io.m7kni.exporter.collector.name, rss2torznab.poll.result.
 const (
@@ -108,6 +93,13 @@ const (
 	ReleasesName        = "rss2torznab.releases"
 	ReleasesUnit        = "{release}"
 	ReleasesDescription = "Releases in the store."
+)
+
+// ReleasesUnplaced is the gauge rss2torznab.releases.unplaced: Stored releases the normaliser could not place.
+const (
+	ReleasesUnplacedName        = "rss2torznab.releases.unplaced"
+	ReleasesUnplacedUnit        = "{release}"
+	ReleasesUnplacedDescription = "Stored releases the normaliser could not place."
 )
 
 // Renames is the counter rss2torznab.renames: Grabbed torrents to rename in qBittorrent, by how that ended.
