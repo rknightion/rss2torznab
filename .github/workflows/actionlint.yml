@@ -1,0 +1,10 @@
+name: actionlint
+on:
+  pull_request:
+    branches: ['**']
+permissions: {}
+jobs:
+  actionlint:
+    permissions:
+      contents: read
+    uses: rknightion/.github/.github/workflows/actionlint.yml@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
