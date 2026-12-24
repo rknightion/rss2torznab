@@ -17,17 +17,21 @@
   --color-canvas: var(--color-bg-canvas);
   --color-surface: var(--color-bg-surface);
   --color-raised: var(--color-bg-raised);
-  --color-hover: var(--color-bg-hover);
-  --color-selected: var(--color-bg-selected);
+  --color-hover: var(--nav-button-hover, var(--color-bg-hover));
+  --color-selected: var(--nav-button-hover, var(--color-bg-selected));
   --color-track: var(--color-bg-track);
   --color-inverse: var(--color-bg-inverse);
-  --color-ink: var(--color-fg-default);
-  --color-ink-soft: var(--color-fg-soft);
-  --color-ink-muted: var(--color-fg-muted);
+  --color-ink: var(--nav-ink, var(--color-fg-default));
+  --color-ink-soft: var(--nav-muted-ink, var(--color-fg-soft));
+  --color-ink-muted: var(--nav-muted-ink, var(--color-fg-muted));
   --color-ink-faint: var(--color-fg-faint);
   --color-on-inverse: var(--color-fg-on-inverse);
   --color-action: var(--color-bg-action);
+  --color-action-edge: var(--color-border-action);
   --color-on-action: var(--color-fg-on-action);
+  --color-action-destructive: var(--color-bg-action-destructive);
+  --color-action-destructive-edge: var(--color-border-action-destructive);
+  --color-on-action-destructive: var(--color-fg-on-action-destructive);
   --color-nav: var(--color-bg-nav);
   --color-on-nav: var(--color-fg-on-nav);
   --color-nav-selected: var(--color-bg-nav-selected);
@@ -49,28 +53,28 @@
   --color-queued: var(--color-status-queued);
   --color-retired: var(--color-status-retired);
   --color-info: var(--color-status-info);
-  --color-strong: var(--color-border-strong);
+  --color-strong: var(--nav-button-border, var(--color-border-strong));
 
   /* shadcn component vocabulary → same tokens */
-  --color-background: var(--color-bg-canvas);
-  --color-foreground: var(--color-fg-default);
+  --color-background: var(--nav-button-fill, var(--color-bg-canvas));
+  --color-foreground: var(--nav-button-ink, var(--color-fg-default));
   --color-card: var(--color-bg-surface);
   --color-card-foreground: var(--color-fg-default);
   --color-popover: var(--color-bg-raised);
   --color-popover-foreground: var(--color-fg-default);
-  --color-primary: var(--color-bg-accent);
+  --color-primary: var(--nav-link-ink, var(--color-bg-accent));
   --color-primary-foreground: var(--color-fg-on-accent);
-  --color-secondary: var(--color-bg-hover);
-  --color-secondary-foreground: var(--color-fg-default);
+  --color-secondary: var(--nav-button-hover, var(--color-bg-hover));
+  --color-secondary-foreground: var(--nav-button-ink, var(--color-fg-default));
   --color-muted: var(--color-bg-hover);
-  --color-muted-foreground: var(--color-fg-muted);
+  --color-muted-foreground: var(--nav-muted-ink, var(--color-fg-muted));
   --color-accent: var(--color-bg-hover);
   --color-accent-foreground: var(--color-fg-default);
   --color-destructive: var(--color-status-fail);
   --color-destructive-foreground: var(--color-bg-canvas);
   --color-border: var(--color-border-default);
   --color-input: var(--color-border-strong);
-  --color-ring: var(--color-bg-accent);
+  --color-ring: var(--nav-focus, var(--color-bg-accent));
 
   /* Compact scale shared with static sites. */
   --text-2xs: var(--font-size-2xs);
@@ -113,6 +117,68 @@
     color: var(--color-fg-default);
     font-family: var(--font-family-sans);
     font-size: var(--font-size-md);
+  }
+
+  :where([data-surface="nav"]) {
+    --nav-ink: var(--color-fg-on-nav);
+    --nav-muted-ink: var(--color-fg-on-nav-muted);
+    --nav-focus: var(--color-bg-nav-selected);
+    --nav-info-backing: var(--color-status-info-bg);
+    --nav-retired-backing: var(--color-status-retired-bg);
+  }
+
+  /* An opaque InputGroup still uses workspace pairs. The workspace marker
+   * provides the same opt-out for other opaque panels inset in navigation. */
+  :where([data-surface="workspace"], [data-slot="input-group"]) {
+    --nav-ink: initial;
+    --nav-muted-ink: initial;
+    --nav-focus: initial;
+    --nav-info-backing: initial;
+    --nav-retired-backing: initial;
+  }
+
+  /* Opaque fields keep workspace ink. Reset the native picker wrapper, not
+   * just its select, so the sibling caret uses the same workspace pair. */
+  :where(
+    [data-surface="nav"]
+      :is(
+        input,
+        select,
+        textarea,
+        [data-slot="select-trigger"],
+        [data-slot="native-select-wrapper"]
+      )
+  ) {
+    --nav-ink: initial;
+    --nav-muted-ink: initial;
+  }
+
+  :where(
+    [data-surface="nav"]
+      :is(a[href], [data-slot="button"]):not(
+        [data-surface="workspace"],
+        [data-surface="nav"] :is([data-surface="workspace"], [data-slot="input-group"]) *
+      )
+  ) {
+    --nav-link-ink: var(--color-fg-on-nav-link);
+
+    &:is(a[href]):not([data-slot="button"]) {
+      color: var(--nav-link-ink);
+      text-decoration-line: underline;
+      text-underline-offset: 0.2em;
+
+      &:focus-visible {
+        outline: 2px solid var(--nav-focus);
+        outline-offset: 2px;
+      }
+    }
+
+    &:where([data-slot="button"]) {
+      --nav-button-ink: var(--color-fg-on-nav);
+      --nav-button-fill: var(--color-bg-nav);
+      --nav-button-hover: var(--color-bg-nav-hover);
+      --nav-button-border: var(--color-border-on-nav);
+    }
   }
 
   /* Limit the duotone treatment to Phosphor's secondary paths. */

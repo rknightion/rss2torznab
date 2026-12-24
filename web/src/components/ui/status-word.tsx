@@ -50,8 +50,8 @@ const tones = {
   fail: "bg-fail-soft text-fail",
   running: "bg-running-soft text-running",
   queued: "bg-queued-soft text-queued",
-  retired: "text-retired",
-  info: "text-info",
+  retired: "bg-(color:--nav-retired-backing) text-retired",
+  info: "bg-(color:--nav-info-backing) text-info",
 };
 
 /**

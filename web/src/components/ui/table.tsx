@@ -7,44 +7,88 @@ import { cn } from "@/lib/utils";
 const useIsomorphicLayoutEffect =
   typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
 
-/**
- * Tracks whether the scroll container overflows horizontally. A scrolling
- * region with nothing focusable inside it is unreachable by keyboard in
- * Safari (axe `scrollable-region-focusable`), so the container joins the tab
- * order only while it actually scrolls and adds no stop when the table fits.
- */
-function useHorizontalOverflow(ref: React.RefObject<HTMLDivElement | null>): boolean {
-  const [overflowing, setOverflowing] = React.useState(false);
+function useHorizontalScroll(ref: React.RefObject<HTMLDivElement | null>) {
+  const [state, setState] = React.useState({
+    overflowing: false,
+    left: false,
+    right: false,
+    scrollbar: 0,
+  });
   useIsomorphicLayoutEffect(() => {
     const el = ref.current;
-    if (!el) return;
-    const measure = () => setOverflowing(el.scrollWidth > el.clientWidth);
+    const table = el?.firstElementChild;
+    if (!el || !table) return;
+    const measure = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      const scrolling = el.scrollLeft;
+      const fromLeft = getComputedStyle(el).direction === "rtl" ? max + scrolling : scrolling;
+      const next = {
+        overflowing: max > 0,
+        // scrollLeft can be fractional, unlike scrollWidth and clientWidth.
+        left: max > 0 && fromLeft >= 1,
+        right: max > 0 && max - fromLeft >= 1,
+        scrollbar: el.offsetHeight - el.clientHeight,
+      };
+      setState((prev) =>
+        prev.overflowing === next.overflowing &&
+        prev.left === next.left &&
+        prev.right === next.right &&
+        prev.scrollbar === next.scrollbar
+          ? prev
+          : next,
+      );
+    };
     measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    if (el.firstElementChild) observer.observe(el.firstElementChild);
-    return () => observer.disconnect();
+    el.addEventListener("scroll", measure, { passive: true });
+    const resize = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+    resize?.observe(el);
+    resize?.observe(table);
+    // Content can overflow a fixed-width table without resizing its box.
+    const content = new MutationObserver(measure);
+    content.observe(table, {
+      attributes: true,
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+    return () => {
+      el.removeEventListener("scroll", measure);
+      resize?.disconnect();
+      content.disconnect();
+    };
   }, [ref]);
-  return overflowing;
+  return state;
 }
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
   const containerRef = React.useRef<HTMLDivElement>(null);
-  const overflowing = useHorizontalOverflow(containerRef);
+  const { overflowing, left, right, scrollbar } = useHorizontalScroll(containerRef);
   return (
+    // Keep the cues fixed to the scrollport, above the rows but clear of the scrollbar.
     <div
-      ref={containerRef}
-      data-slot="table-container"
-      data-overflowing={overflowing ? "" : undefined}
-      tabIndex={overflowing ? 0 : undefined}
-      className="@container relative w-full overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      className={cn(
+        "relative w-full",
+        left &&
+          "before:pointer-events-none before:absolute before:top-0 before:bottom-(--table-scrollbar) before:left-0 before:z-[1] before:w-2 before:bg-[linear-gradient(to_right,color-mix(in_srgb,var(--color-fg-default)_16%,transparent),transparent)]",
+        right &&
+          "after:pointer-events-none after:absolute after:top-0 after:right-0 after:bottom-(--table-scrollbar) after:z-[1] after:w-2 after:bg-[linear-gradient(to_left,color-mix(in_srgb,var(--color-fg-default)_16%,transparent),transparent)]",
+      )}
+      style={{ "--table-scrollbar": `${scrollbar}px` } as React.CSSProperties}
     >
-      <table
-        data-slot="table"
-        className={cn("w-full caption-bottom text-base tabular-nums text-ink", className)}
-        {...props}
-      />
+      <div
+        ref={containerRef}
+        data-slot="table-container"
+        data-overflowing={overflowing ? "" : undefined}
+        // Keep scrollable regions keyboard-reachable (axe scrollable-region-focusable).
+        tabIndex={overflowing ? 0 : undefined}
+        className="@container relative w-full overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+      >
+        <table
+          data-slot="table"
+          className={cn("w-full caption-bottom text-base tabular-nums text-ink", className)}
+          {...props}
+        />
+      </div>
     </div>
   );
 }
@@ -108,12 +152,24 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
   );
 }
 
-function TableCell({ className, ...props }: React.ComponentProps<"td">) {
+function TableCell({
+  className,
+  colSpan,
+  "data-wrap": wrap,
+  ...props
+}: React.ComponentProps<"td"> & {
+  /** Opt in to wrapping prose in a single-column cell. */
+  "data-wrap"?: boolean | "";
+}) {
+  const shouldWrap = (colSpan ?? 1) > 1 || wrap === true || wrap === "";
   return (
     <td
       data-slot="table-cell"
+      colSpan={colSpan}
+      data-wrap={wrap}
       className={cn(
-        "px-3 py-1 align-middle whitespace-nowrap [&:has([role=checkbox])]:pr-0",
+        "px-3 py-1 align-middle [&:has([role=checkbox])]:pr-0",
+        shouldWrap ? "break-normal wrap-normal whitespace-normal" : "whitespace-nowrap",
         className,
       )}
       {...props}

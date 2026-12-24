@@ -19,7 +19,7 @@ import { ReleasesPage } from "@/pages/releases"
 import { SearchPage } from "@/pages/search"
 import { SettingsPage } from "@/pages/settings"
 import { SignInPage } from "@/pages/sign-in"
-import { Failed, Message, TextLink } from "@/parts/parts"
+import { Message, TextLink } from "@/parts/parts"
 
 const PRODUCT = "rss2torznab"
 
@@ -44,9 +44,18 @@ export function App() {
   if (signedIn === "unknown") return null
   if (signedIn === "unreachable")
     return (
-      <div className="flex h-screen">
-        <Failed error="The server could not be reached. Try again." onRetry={check} />
-      </div>
+      <main className="flex h-screen flex-col items-center justify-center gap-4 bg-canvas px-6 text-center">
+        <div className="flex items-center gap-2">
+          <Mark />
+          <h1 className="text-lg font-semibold">{PRODUCT}</h1>
+        </div>
+        <div role="alert" className="flex flex-col items-center gap-3 text-ink-muted">
+          <p className="max-w-prose">The server could not be reached. Try again.</p>
+          <Button variant="outline" onClick={check}>
+            Try again
+          </Button>
+        </div>
+      </main>
     )
   if (!signedIn) return <SignInPage onSignedIn={() => setSignedIn(true)} />
   return <Console onSignedOut={() => setSignedIn(false)} />
@@ -66,14 +75,23 @@ function Console({ onSignedOut }: { onSignedOut: () => void }) {
   const now = useNow()
   const status = useApi<Status>("status", 30_000)
   const [theme, setTheme] = useTheme()
+  const shellRef = React.useRef<HTMLDivElement>(null)
   const section = route.path[0] ?? ""
   const page = PAGES.find((p) => p.path === section)
   const title = page?.label ?? "Not found"
   const detail = section === "releases" ? route.path[1] : undefined
+  const destination = route.path.join("/")
+  const prevDestination = React.useRef(destination)
 
   React.useEffect(() => {
     document.title = `${detail ? `${detail} · ` : ""}${title} · ${PRODUCT}`
   }, [title, detail])
+
+  React.useEffect(() => {
+    if (prevDestination.current === destination) return
+    prevDestination.current = destination
+    shellRef.current?.querySelector<HTMLElement>("main")?.focus()
+  }, [destination])
 
   const s = status.data
   const counts: Record<string, number | undefined> = { releases: s?.totals.releases, catalogue: s?.catalogue.on ? s.catalogue.series : undefined }
@@ -86,6 +104,7 @@ function Console({ onSignedOut }: { onSignedOut: () => void }) {
 
   return (
     <AppShell
+      ref={shellRef}
       mark={<Mark />}
       productName={PRODUCT}
       nav={PAGES.map((p) => ({
@@ -106,7 +125,7 @@ function Console({ onSignedOut }: { onSignedOut: () => void }) {
             </NativeSelect>
           </div>
           <div>
-            <Button variant="ghost" size="sm" className="-ml-2.5 text-on-nav hover:bg-nav-selected hover:text-on-nav-selected focus-visible:ring-nav-selected" onClick={signOut}>
+            <Button variant="ghost" size="sm" className="-ml-2.5 text-on-nav hover:bg-nav-selected hover:text-on-nav-selected" onClick={signOut}>
               Sign out
             </Button>
           </div>

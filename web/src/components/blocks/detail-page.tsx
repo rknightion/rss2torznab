@@ -33,6 +33,7 @@ function DetailPage({
     >
       <header
         data-slot="detail-page-header"
+        data-surface="nav"
         className="relative isolate overflow-hidden rounded-xl bg-nav px-4 py-5 text-on-nav @2xl/record:px-[4cqw]"
       >
         {header}
