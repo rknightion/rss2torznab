@@ -29,14 +29,16 @@ type Renamer struct {
 	keepSeeding bool
 	log         *slog.Logger
 	count       func(result string)
+	now         func() time.Time
 	timing      timing
 
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
-	mu     sync.Mutex
-	closed bool
-	active map[string]*watch
+	ctx      context.Context
+	cancel   context.CancelFunc
+	wg       sync.WaitGroup
+	mu       sync.Mutex
+	closed   bool
+	active   map[string]*watch
+	failedAt time.Time
 }
 
 // NewRenamer builds a Renamer that touches only torrents in category. keepSeeding also lifts the global
@@ -48,7 +50,7 @@ func NewRenamer(c *Client, category string, keepSeeding bool, log *slog.Logger, 
 		count = func(string) {}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Renamer{c: c, category: category, keepSeeding: keepSeeding, log: log, count: count, timing: defaultTiming, ctx: ctx, cancel: cancel, active: map[string]*watch{}}
+	return &Renamer{c: c, category: category, keepSeeding: keepSeeding, log: log, count: count, now: time.Now, timing: defaultTiming, ctx: ctx, cancel: cancel, active: map[string]*watch{}}
 }
 
 // Watch starts renaming a torrent in the background. A different job for the same infohash
@@ -82,6 +84,31 @@ func (r *Renamer) Watch(j Job) {
 			w.end(result)
 		}
 	}()
+}
+
+// FailedAt is the time of the last failed rename if no later rename succeeded, or the zero time.
+func (r *Renamer) FailedAt() time.Time {
+	if r == nil {
+		return time.Time{}
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.failedAt
+}
+
+func (r *Renamer) recordOutcome(result string, hadErr bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	switch result {
+	case "failed":
+		r.failedAt = r.now().UTC()
+	case "absent":
+		if hadErr {
+			r.failedAt = r.now().UTC()
+		}
+	case "renamed", "unchanged":
+		r.failedAt = time.Time{}
+	}
 }
 
 // Close stops every watch and waits for them.
@@ -152,6 +179,7 @@ func (w *watch) end(result string) {
 		}
 	}
 	w.r.log.Log(context.Background(), lvl, "torrent rename ended", attrs...)
+	w.r.recordOutcome(result, w.lastErr != nil)
 	w.r.count(result)
 }
 
@@ -163,6 +191,9 @@ func (w *watch) step(ctx context.Context) bool {
 	if err != nil {
 		w.lastErr = err
 		return false
+	}
+	if !w.seen {
+		w.lastErr = nil
 	}
 	if !ok || t.Category != w.r.category {
 		return false

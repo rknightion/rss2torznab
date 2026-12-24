@@ -200,10 +200,12 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 		hc.CatalogueRefreshedAt = func(context.Context) (time.Time, error) { return cat.RefreshedAt(), nil }
 	}
 	var renamer torznab.Renamer // stays nil when off: a nil *qbit.Renamer would not compare equal to nil
+	var renameFailedAt func() time.Time
 	if q := cfg.QBittorrent; q.URL != "" {
 		rn := qbit.NewRenamer(qbit.NewClient(qbit.Options{URL: q.URL, Username: q.Username, Password: q.Password}), q.Category, q.KeepSeeding, log, m.Rename)
 		defer rn.Close()
 		renamer = rn
+		renameFailedAt = rn.FailedAt
 	}
 	srv := torznab.New(torznab.Config{
 		APIKey:       cfg.APIKey,
@@ -218,7 +220,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	}, torznab.Deps{Search: srch, Releases: st, Fetch: client, Source: ad, Health: hc, Renamer: renamer})
 
 	ui := webui.New(webui.Config{App: cfg, Profile: prof, Version: version, Commit: commit, BuildDate: buildDate, Logger: log},
-		webui.Deps{Store: st, Catalogue: cat, Search: srch, Gate: gate.State, Torrent: srv.ServeTorrent})
+		webui.Deps{Store: st, Catalogue: cat, Search: srch, Gate: gate.State, RenameFailedAt: renameFailedAt, Torrent: srv.ServeTorrent})
 
 	httpSrv := &http.Server{Addr: cfg.Listen, Handler: otelhttp.NewHandler(routes(srv.Handler(), ui.Handler()), "rss2torznab"), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 120 * time.Second}
 	errc := make(chan error, 1)

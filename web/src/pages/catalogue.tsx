@@ -32,7 +32,9 @@ export function CataloguePage({ params, now }: { params: URLSearchParams; now: n
       : series.length === 0
         ? d.series.length
           ? "No series match your filters."
-          : "The catalogue is empty."
+          : d.failed_at
+            ? "The last Sonarr catalogue read failed."
+            : "The catalogue is empty."
         : plural(series.length, "series", "series")
   return (
     <div className="flex h-full flex-col">
@@ -49,7 +51,9 @@ export function CataloguePage({ params, now }: { params: URLSearchParams; now: n
         <Message>Sonarr is not connected. Set sonarr.url and its API key to match releases to your series.</Message>
       ) : (
         <Tabs value={state} onValueChange={(v) => set({ state: String(v) })} className="min-h-0 flex-1 gap-0">
-          <FilterRow summary={`${plural(series.length, "series", "series")} · Sonarr read ${relative(d.refreshed_at, now)} · ${freshness(res.at, res.refreshing)}`}>
+          <FilterRow
+            summary={`${plural(series.length, "series", "series")} · ${d.failed_at && !d.refreshed_at ? `Sonarr read failed ${relative(d.failed_at, now)}` : `Sonarr read ${relative(d.refreshed_at, now)}`} · ${freshness(res.at, res.refreshing)}`}
+          >
             <SearchField label="Search series" value={params.get("q") ?? ""} onSearch={(v) => set({ q: v }, true)} />
             <TabsList aria-label="Releases">
               <TabsTrigger value="">All</TabsTrigger>
@@ -89,7 +93,13 @@ export function CataloguePage({ params, now }: { params: URLSearchParams; now: n
                 })}
               </DataTable>
             ) : (
-              <Message>{d.series.length ? "No series match your filters." : "The catalogue is empty. It is read from Sonarr a minute after the server starts."}</Message>
+              <Message>
+                {d.series.length
+                  ? "No series match your filters."
+                  : d.failed_at
+                    ? `The last Sonarr catalogue read failed (${relative(d.failed_at, now)}). It will try again on the next refresh.`
+                    : "The catalogue is empty. It is read from Sonarr a minute after the server starts."}
+              </Message>
             )}
             {!redirect ? <Pager page={page} pageSize={PAGE} total={series.length} href={(p) => withParams("catalogue", params, { page: p })} /> : null}
           </TabsContent>

@@ -24,7 +24,7 @@ export interface Status {
   gaps: number
   feeds: Feed[]
   gate: { status: Verdict; last_request_at: string | null; blocked_until: string | null; failures: number; reason: string; min_gap: string }
-  catalogue: { on: boolean; series: number; refreshed_at: string | null }
+  catalogue: { on: boolean; series: number; refreshed_at: string | null; failed_at?: string | null }
   alerts: { status: StatusWordStatus; text: string }[]
 }
 
@@ -105,6 +105,7 @@ export interface SearchPage {
 export interface CatalogueData {
   on: boolean
   refreshed_at: string | null
+  failed_at?: string | null
   series: { tvdb_id: number; title: string; type: string; titles: number; umbrella: boolean; releases: number; latest_at: string | null }[]
 }
 

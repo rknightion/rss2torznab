@@ -23,7 +23,9 @@ The sidebar has six pages, an appearance menu (light, dark or match the system) 
 
 ## Overview
 
-The overview opens with four counts: stored releases (and how many are served), releases first seen in the last 24 hours, releases that are not recognised, and the possible gaps recorded so far. A banner under the page title lists anything that needs attention: a refused RSS key, requests paused until a time, a feed with a warning, and possible gaps in the last 24 hours.
+The overview opens with four counts: stored releases (and how many are served), releases first seen in the last 24 hours, releases that are not recognised, and the possible gaps recorded so far. A banner under the page title lists anything that needs attention: a refused RSS key, requests paused until a time, a feed with a warning, a failed Sonarr catalogue refresh, a failed qBittorrent rename, and possible gaps in the last 24 hours.
+
+The Sonarr and qBittorrent warnings use fixed, sanitised wording and are held in memory only. A Sonarr refresh warning stays until the next refresh succeeds, and the last good catalogue stays in use. A qBittorrent rename warning is raised when a rename ends `failed` or `absent` because qBittorrent could not be read, and clears when a later rename ends `renamed` or `unchanged`; `absent` when qBittorrent answered with no matching torrent raises no alert.
 
 **Feeds** lists each feed with its interval, the number of items in its last good poll, the time of its last poll, the time of its next poll and a status. A status reads one of these:
 
@@ -78,7 +80,7 @@ Search runs the query a Torznab client would run, against the same code, and sho
 
 The catalogue page lists the series read from Sonarr with their TVDB id, series type (with ", umbrella" for an umbrella series), the number of known titles, the number of stored releases and the time of the latest one. Filter by name or TVDB id, or to the series with or without releases. Selecting a series opens the releases list filtered to it.
 
-When `sonarr.url` is not set, the page says that Sonarr is not connected. While the catalogue is empty, it says the catalogue is read from Sonarr a minute after the server starts.
+When `sonarr.url` is not set, the page says that Sonarr is not connected. While the catalogue is empty, it says the catalogue is read from Sonarr a minute after the server starts, or that the last read failed if a refresh failed. If a refresh fails while a catalogue is already stored, the series stay listed.
 
 ## Activity
 

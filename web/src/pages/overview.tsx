@@ -56,7 +56,15 @@ export function OverviewPage({ status, now }: { status: Loaded<Status>; now: num
             { label: "Minimum gap", value: s.gate.min_gap },
             { label: "Paused until", value: s.gate.blocked_until ? absolute(s.gate.blocked_until) : "not paused" },
             { label: "Failures", value: count(s.gate.failures), note: s.gate.reason ? s.gate.reason.replaceAll("_", " ") : "in a row" },
-            { label: "Catalogue", value: s.catalogue.on ? plural(s.catalogue.series, "series", "series") : "off", note: s.catalogue.on ? `refreshed ${relative(s.catalogue.refreshed_at, now)}` : "Sonarr is not connected" },
+            {
+              label: "Catalogue",
+              value: s.catalogue.on ? plural(s.catalogue.series, "series", "series") : "off",
+              note: s.catalogue.on
+                ? s.catalogue.failed_at && !s.catalogue.refreshed_at
+                  ? `read failed ${relative(s.catalogue.failed_at, now)}`
+                  : `refreshed ${relative(s.catalogue.refreshed_at, now)}`
+                : "Sonarr is not connected",
+            },
             { label: "Running for", value: span(now - Date.parse(s.started_at)) },
           ]}
         />
