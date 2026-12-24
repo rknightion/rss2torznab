@@ -156,7 +156,7 @@ func (r row) with(fields map[string]string, err error) row {
 var knownFields = map[string]bool{
 	"torrent_id": true, "title": true, "published_at": true, "type": true, "size_bytes": true, "size": true,
 	"category": true, "uploader": true, "info_url": true, "tvdb_id": true, "tmdb_id": true, "tmdb_kind": true,
-	"infohash": true, "seeders": true, "leechers": true, "completed": true, "observed_at": true,
+	"infohash": true, "internal": true, "seeders": true, "leechers": true, "completed": true, "observed_at": true,
 }
 
 func parseJSONLine(text string) (map[string]string, error) {
@@ -176,6 +176,18 @@ func parseJSONLine(text string) (map[string]string, error) {
 	for k, v := range obj {
 		if !knownFields[k] {
 			continue // unknown fields are ignored, whatever their type
+		}
+		if k == "internal" {
+			switch x := v.(type) {
+			case bool:
+				out[k] = strconv.FormatBool(x)
+			case string:
+				out[k] = x
+			case nil:
+			default:
+				return nil, rowErrf("%s: want true or false", k)
+			}
+			continue
 		}
 		switch x := v.(type) {
 		case string:
@@ -365,6 +377,18 @@ func (im *Importer) release(f map[string]string, now time.Time) (model.Release, 
 			return model.Release{}, rowErrf("infohash: want 40 hexadecimal characters")
 		}
 		r.Infohash = &v
+	}
+	if v := strings.ToLower(strings.TrimSpace(f["internal"])); v != "" {
+		switch v {
+		case "true":
+			b := true
+			r.Internal = &b
+		case "false":
+			b := false
+			r.Internal = &b
+		default:
+			return model.Release{}, rowErrf("internal: want true or false, got %q", strings.TrimSpace(f["internal"]))
+		}
 	}
 	if f["seeders"] != "" || f["leechers"] != "" || f["completed"] != "" {
 		var s model.Snapshot

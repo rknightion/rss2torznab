@@ -600,3 +600,29 @@ func TestIDMatchEchoesSeriesTitleAndType(t *testing.T) {
 		})
 	}
 }
+
+func TestSearchPreservesInternalFlag(t *testing.T) {
+	yes, no := true, false
+	s := newSearcher(t, nil, search.Options{},
+		searchtest.Spec{ID: 1, Name: "flag show", Season: I(1), Ep: I(1), Forms: std, Imported: true, Internal: &yes},
+		searchtest.Spec{ID: 2, Name: "flag show", Season: I(1), Ep: I(2), Forms: std, Imported: true, Internal: &no},
+		searchtest.Spec{ID: 3, Name: "flag show", Season: I(1), Ep: I(3), Forms: std},
+	)
+	res := do(t, s, search.Params{T: "tvsearch", Q: "flag show"})
+	if len(res.Items) != 3 {
+		t.Fatalf("got %d items, want 3", len(res.Items))
+	}
+	got := map[int64]*bool{}
+	for _, it := range res.Items {
+		got[it.Release.TorrentID] = it.Release.Internal
+	}
+	if got[1] == nil || !*got[1] {
+		t.Errorf("id 1 internal = %v, want true", got[1])
+	}
+	if got[2] == nil || *got[2] {
+		t.Errorf("id 2 internal = %v, want false", got[2])
+	}
+	if got[3] != nil {
+		t.Errorf("id 3 internal = %v, want nil", got[3])
+	}
+}

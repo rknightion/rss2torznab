@@ -82,6 +82,7 @@ and these `torznab:attr` elements:
 | `seeders`, `peers` | `torznab.seeders` and `torznab.peers`, or the figures from a count snapshot that is at most 30 days old (peers is seeders plus leechers). |
 | `infohash` | Present once the infohash is known, from a downloaded torrent or an import. |
 | `tvdbid` | Present when the release is matched to a series. |
+| `tag` | `internal` when the release was marked internal by an import. |
 | `downloadvolumefactor` | `0` for a freeleech release, otherwise `1`. |
 | `uploadvolumefactor` | `2` for a double-upload release, otherwise `1`. |
 

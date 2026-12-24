@@ -212,6 +212,7 @@ type Spec struct {
 	Gone         bool
 	Freeleech    *bool
 	DoubleUpload *bool
+	Internal     *bool
 	Snap         *model.Snapshot
 	Size         int64
 }
@@ -254,7 +255,7 @@ func Seed(t testing.TB, s *store.Store, specs ...Spec) {
 		}
 		r := model.Release{TorrentID: sp.ID, RawTitle: fmt.Sprintf("%s raw %d", sp.Name, sp.ID), CategoryID: sp.CatID,
 			CategoryName: "TV", Type: typ, SizeBytes: size, PublishedAt: Base.Add(pub),
-			InfoURL: fmt.Sprintf("https://tracker.example.invalid/torrents/%d", sp.ID), Freeleech: sp.Freeleech, DoubleUpload: sp.DoubleUpload,
+			InfoURL: fmt.Sprintf("https://tracker.example.invalid/torrents/%d", sp.ID), Freeleech: sp.Freeleech, DoubleUpload: sp.DoubleUpload, Internal: sp.Internal,
 			Source: "feed:latest", FirstSeenAt: Base, LastSeenAt: Base, SeenCount: 1, Snapshot: sp.Snap}
 		k := model.Keys{NameFold: " " + sp.Name + " ", Country: sp.Country, Season: sp.Season, EpisodeFrom: sp.Ep, EpisodeTo: sp.Ep,
 			Year: sp.Year, IsPack: sp.Pack, Forms: sp.Forms, Version: 1, ProfileHash: "h"}

@@ -105,6 +105,9 @@ func (s *Server) writeItem(b *strings.Builder, it search.Item) {
 	if r.TVDBID != nil {
 		attr("tvdbid", strconv.FormatInt(*r.TVDBID, 10))
 	}
+	if r.Internal != nil && *r.Internal {
+		attr("tag", "internal")
+	}
 	// A flag is non-nil only when the site profile trusts the feed's labels.
 	if r.Freeleech != nil {
 		if *r.Freeleech {

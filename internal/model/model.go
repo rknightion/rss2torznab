@@ -52,6 +52,7 @@ type Release struct {
 	InfoURL      string
 	Freeleech    *bool // nil unless the profile trusts the labels
 	DoubleUpload *bool
+	Internal     *bool
 	Source       string // "feed:<name>" or "import"
 	FirstSeenAt  time.Time
 	LastSeenAt   time.Time
