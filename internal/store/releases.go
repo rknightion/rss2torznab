@@ -163,7 +163,7 @@ func lookup(ctx context.Context, tx *sql.Tx, id int64) (*existing, error) {
 }
 
 // UpsertFeedItems stores feed items in one transaction. Feed data wins over imported data, but a
-// TVDB id, infohash and snapshot already held are kept.
+// TVDB id, infohash and snapshot already held are kept. Seeing a release again clears gone_at.
 func (s *Store) UpsertFeedItems(ctx context.Context, rs []model.Release, keys KeysFunc) (UpsertStats, error) {
 	var st UpsertStats
 	tx, err := s.w.BeginTx(ctx, nil)
@@ -198,7 +198,7 @@ func (s *Store) UpsertFeedItems(ctx context.Context, rs []model.Release, keys Ke
 			// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
 			_, err = tx.ExecContext(ctx, `UPDATE releases SET raw_title = ?, category_id = ?, category_name = ?, type = ?,
  size_bytes = ?, uploader = ?, published_at = ?, info_url = ?, freeleech = ?, double_upload = ?, source = ?,
- last_seen_at = ?, seen_count = seen_count + 1`+tvdbClause+`, `+keySet+` WHERE torrent_id = ?`, args...)
+ last_seen_at = ?, seen_count = seen_count + 1, gone_at = NULL`+tvdbClause+`, `+keySet+` WHERE torrent_id = ?`, args...)
 			st.Merged++
 		case e.rawTitle != r.RawTitle:
 			args := []any{r.RawTitle, r.LastSeenAt.Unix()}
@@ -206,13 +206,13 @@ func (s *Store) UpsertFeedItems(ctx context.Context, rs []model.Release, keys Ke
 			args = append(args, keyArgs(k)...)
 			args = append(args, r.TorrentID)
 			// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
-			_, err = tx.ExecContext(ctx, `UPDATE releases SET raw_title = ?, last_seen_at = ?, seen_count = seen_count + 1`+tvdbClause+`, `+keySet+` WHERE torrent_id = ?`, args...)
+			_, err = tx.ExecContext(ctx, `UPDATE releases SET raw_title = ?, last_seen_at = ?, seen_count = seen_count + 1, gone_at = NULL`+tvdbClause+`, `+keySet+` WHERE torrent_id = ?`, args...)
 			st.Renamed++
 		default:
 			args := append([]any{r.LastSeenAt.Unix()}, tvdbArgs...)
 			args = append(args, r.TorrentID)
 			// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
-			_, err = tx.ExecContext(ctx, `UPDATE releases SET last_seen_at = ?, seen_count = seen_count + 1`+tvdbClause+` WHERE torrent_id = ?`, args...)
+			_, err = tx.ExecContext(ctx, `UPDATE releases SET last_seen_at = ?, seen_count = seen_count + 1, gone_at = NULL`+tvdbClause+` WHERE torrent_id = ?`, args...)
 			st.Seen++
 		}
 		if err != nil {
