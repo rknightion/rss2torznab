@@ -130,4 +130,23 @@ Harbour Lights S12E34 (29 Nov 2026) [1080p mp4 subs]	standard	Harbour.Lights.S12
 Harbour Lights S12E34 (29 Nov 2026) [1080p mp4 subs]	daily	Harbour.Lights.2026.11.29.1080p.HDTV.h264-EXAMPLEGRP	true
 ```
 
+Pass `--explain` to `normalise` to append a fifth column explaining why an unrecognised `raw` row was not placed (empty on recognised rows). Title-only input works with or without `--explain`.
+
+```sh
+printf 'Night Quiz [540p mp4]\n' \
+  | docker compose exec -T rss2torznab /rss2torznab normalise --explain
+```
+
+```text
+Night Quiz [540p mp4]	raw	Night Quiz [540p mp4]	false	no-form
+```
+
+| Reason | Meaning |
+| --- | --- |
+| `pack-phrase` | The title contains `daily pack`, `weekly pack`, `monthly pack`, `yearly pack` or `annual pack`. |
+| `no-marker` | No episode marker, date, year or bracket was found in the title. |
+| `empty-name` | Nothing remained for the series name before the marker. |
+| `series-episode-no-date` | A `Series N` or `SN` title with episode text in a non-pack type had no episode number or air date. |
+| `no-form` | A marker was found, but no episode number, season pack, air date or year produced a form. |
+
 Edit the configuration, restart the service and run the check again until the rows look right. The [web interface](web-interface.md#releases) shows the same titles for each stored release, with the parsed fields beside them.

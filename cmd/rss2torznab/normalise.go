@@ -32,11 +32,13 @@ func runNormalise(args []string) int {
 }
 
 // normaliseMain reads TSV (raw, category_id, type) on in and writes TSV (raw, form, rendered, ok),
-// one row per form. It loads the config only for the site profile and the category names.
+// or with --explain (raw, form, rendered, ok, reason), one row per form. It loads the config only
+// for the site profile and the category names.
 func normaliseMain(args []string, in io.Reader, out, errw io.Writer) int {
 	fs := flag.NewFlagSet("normalise", flag.ContinueOnError)
 	fs.SetOutput(errw)
 	cfgPath := fs.String("config", "", "config file (default $RSS2TORZNAB_CONFIG or /config/config.yaml)")
+	explain := fs.Bool("explain", false, "append a fifth column giving the reason when a title is not recognised")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -54,7 +56,7 @@ func normaliseMain(args []string, in io.Reader, out, errw io.Writer) int {
 	for _, c := range cfg.Site.Categories {
 		cats[c.ID] = c.Name
 	}
-	if err := normaliseTSV(in, out, prof, cats); err != nil {
+	if err := normaliseTSV(in, out, prof, cats, *explain); err != nil {
 		fmt.Fprintf(errw, "rss2torznab: normalise: %v\n", err)
 		return 1
 	}
@@ -62,8 +64,9 @@ func normaliseMain(args []string, in io.Reader, out, errw io.Writer) int {
 }
 
 // normaliseTSV converts each input row to one output row per form. A title that cannot be placed
-// gives one row with form "raw", the raw text and ok false.
-func normaliseTSV(in io.Reader, out io.Writer, prof normalise.Profile, cats map[int]string) error {
+// gives one row with form "raw", the raw text and ok false. When explain is true, every row has a
+// fifth column: the fixed unplaced reason for raw rows, and empty for placed rows.
+func normaliseTSV(in io.Reader, out io.Writer, prof normalise.Profile, cats map[int]string, explain bool) error {
 	sc := bufio.NewScanner(in)
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	w := bufio.NewWriter(out)
@@ -85,12 +88,20 @@ func normaliseTSV(in io.Reader, out io.Writer, prof normalise.Profile, cats map[
 		p := normalise.Parse(rel, prof)
 		forms := normalise.Ordered(p.Forms)
 		if !p.OK || len(forms) == 0 {
-			fmt.Fprintf(w, "%s\traw\t%s\tfalse\n", rel.RawTitle, rel.RawTitle)
+			if explain {
+				fmt.Fprintf(w, "%s\traw\t%s\tfalse\t%s\n", rel.RawTitle, rel.RawTitle, p.Reason)
+			} else {
+				fmt.Fprintf(w, "%s\traw\t%s\tfalse\n", rel.RawTitle, rel.RawTitle)
+			}
 			continue
 		}
 		for _, f := range forms {
 			rendered, ok := normalise.Render(p, f, "")
-			fmt.Fprintf(w, "%s\t%s\t%s\t%t\n", rel.RawTitle, normalise.FormName(f), rendered, ok)
+			if explain {
+				fmt.Fprintf(w, "%s\t%s\t%s\t%t\t\n", rel.RawTitle, normalise.FormName(f), rendered, ok)
+			} else {
+				fmt.Fprintf(w, "%s\t%s\t%s\t%t\n", rel.RawTitle, normalise.FormName(f), rendered, ok)
+			}
 		}
 	}
 	if err := sc.Err(); err != nil {

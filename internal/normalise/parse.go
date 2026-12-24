@@ -17,7 +17,8 @@ import (
 const Version = 4
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
-// Name (the cleaned raw text, for search) and the profile fields are set, and the caller serves Raw.
+// Name (the cleaned raw text, for search), Reason (why it could not be placed) and the profile
+// fields are set, and the caller serves Raw.
 type Parsed struct {
 	Raw          string
 	OK           bool
@@ -41,7 +42,18 @@ type Parsed struct {
 	ProfileHash string
 	// Defaulted names the fields filled from defaults or the site type: resolution, source, codec.
 	Defaulted []string
+	// Reason names why OK is false (empty when OK is true).
+	Reason string
 }
+
+// Unplaced reason codes set on Parsed.Reason when OK is false.
+const (
+	ReasonPackPhrase          = "pack-phrase"
+	ReasonNoMarker            = "no-marker"
+	ReasonEmptyName           = "empty-name"
+	ReasonSeriesEpisodeNoDate = "series-episode-no-date"
+	ReasonNoForm              = "no-form"
+)
 
 const (
 	monthAlt  = `jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?`
@@ -277,16 +289,21 @@ func Parse(r model.Release, p Profile) Parsed {
 	}
 	unplaced := base
 	unplaced.Name = strings.TrimSpace(s)
+	fail := func(reason string) Parsed {
+		out := unplaced
+		out.Reason = reason
+		return out
+	}
 
 	s, repack := stripNotes(s)
 	s = strings.TrimSpace(reSpaces.ReplaceAllString(s, " "))
 	if rePackPhrase.MatchString(s) {
-		return unplaced
+		return fail(ReasonPackPhrase)
 	}
 	s = foldNameYear(s)
 	m := findMarker(s)
 	if m.kind == kindNone {
-		return unplaced
+		return fail(ReasonNoMarker)
 	}
 
 	out := base
@@ -360,7 +377,7 @@ func Parse(r model.Release, p Profile) Parsed {
 		}
 	}
 	if Fold(name) == "" {
-		return unplaced
+		return fail(ReasonEmptyName)
 	}
 	out.Name, out.EpisodeTitle = name, epTitle
 
@@ -407,7 +424,7 @@ func Parse(r model.Release, p Profile) Parsed {
 		case out.AirDate != nil:
 			out.Season = nil
 		default:
-			return unplaced
+			return fail(ReasonSeriesEpisodeNoDate)
 		}
 	}
 
@@ -433,7 +450,7 @@ func Parse(r model.Release, p Profile) Parsed {
 		out.Forms = model.FormOneOff
 	}
 	if out.Forms == 0 {
-		return unplaced
+		return fail(ReasonNoForm)
 	}
 	out.OK = true
 	return out
