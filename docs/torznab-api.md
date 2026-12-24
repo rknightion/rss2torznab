@@ -104,7 +104,7 @@ A failure in the store gives HTTP `500` with the text `internal error`.
 
 `GET /download/{id}?apikey=<api_key>` returns one torrent file for the release with that torrent id. The result links point here. The `form` and `name` parameters that the links carry are used only for [renaming in qBittorrent](connecting-prowlarr-and-sonarr.md#renaming-grabs-in-qbittorrent).
 
-The proxy keeps a validated torrent in memory for 10 minutes, up to 128 of them, and serves repeats from there. Requests for the same torrent that arrive together share one request to the site. A fetch that has started carries on if the client gives up. Every fetch goes through the site gate, so it is spaced like a poll.
+The proxy keeps a validated torrent in memory for 10 minutes, up to 128 of them or 64 MiB total, and serves repeats from there. Requests for the same torrent that arrive together share one request to the site. A fetch that has started carries on if the client gives up. Every fetch goes through the site gate, so it is spaced like a poll.
 
 | Status | Meaning |
 | --- | --- |
