@@ -2,8 +2,8 @@ package webui
 
 import (
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/base64"
 	"net/http"
 	"strconv"
@@ -19,21 +19,36 @@ const (
 // sessions issues and checks stateless session tokens. A token is "<expiry>.<mac>", where the MAC key
 // is derived from the API key: a restart keeps sessions and changing the API key ends all of them.
 type sessions struct {
-	key    []byte
-	keySum [sha256.Size]byte
-	now    func() time.Time
+	key     []byte
+	hashKey [sha256.Size]byte
+	keyMAC  []byte
+	now     func() time.Time
 }
 
 func newSessions(apiKey string, now func() time.Time) *sessions {
 	m := hmac.New(sha256.New, []byte(apiKey))
 	m.Write([]byte("rss2torznab web session v1"))
-	return &sessions{key: m.Sum(nil), keySum: sha256.Sum256([]byte(apiKey)), now: now}
+	var hashKey [sha256.Size]byte
+	if _, err := rand.Read(hashKey[:]); err != nil {
+		panic(err)
+	}
+	return &sessions{
+		key:     m.Sum(nil),
+		hashKey: hashKey,
+		keyMAC:  keyDigest(hashKey[:], apiKey),
+		now:     now,
+	}
 }
 
-// keyOK compares the API key in constant time; hashing first hides its length.
+func keyDigest(hashKey []byte, value string) []byte {
+	m := hmac.New(sha256.New, hashKey)
+	m.Write([]byte(value))
+	return m.Sum(nil)
+}
+
+// keyOK compares the API key in constant time; keyed HMAC-SHA256 hides its length too.
 func (s *sessions) keyOK(got string) bool {
-	sum := sha256.Sum256([]byte(got))
-	return subtle.ConstantTimeCompare(sum[:], s.keySum[:]) == 1
+	return hmac.Equal(keyDigest(s.hashKey[:], got), s.keyMAC)
 }
 
 func (s *sessions) mac(exp string) []byte {
