@@ -1,6 +1,7 @@
 import * as React from "react"
 import { MagnifyingGlassIcon } from "@phosphor-icons/react"
 
+import { HealthBanner } from "@/components/blocks/health-banner"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -158,6 +159,24 @@ export function Failed({ error, onRetry }: { error: string; onRetry: () => void 
         {error}
       </Message>
     </div>
+  )
+}
+
+/** In-place alert shown above retained data when a background refresh fails. */
+export function StaleAlert({ error, onRetry, className }: { error: string; onRetry: () => void; className?: string }) {
+  return (
+    <HealthBanner
+      role="alert"
+      status="warn"
+      className={className}
+      actions={
+        <Button variant="outline" size="sm" onClick={onRetry}>
+          Try again
+        </Button>
+      }
+    >
+      Refresh failed. Showing stale data. {error}
+    </HealthBanner>
   )
 }
 

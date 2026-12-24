@@ -8,7 +8,7 @@ import { useApi, type SearchPage as Results } from "@/lib/api"
 import { absolute, bytes, plural, relative } from "@/lib/format"
 import { clampedPageLink, link, parsePage, withParams } from "@/lib/route"
 import { navigate } from "@/lib/use-route"
-import { Cell, DataTable, freshness, IdLink, Loading, Message, Pager, Row, TimeCell } from "@/parts/parts"
+import { Cell, DataTable, Failed, freshness, IdLink, Loading, Message, Pager, Row, TimeCell } from "@/parts/parts"
 
 const CATEGORIES = [
   ["", "Any"],
@@ -59,7 +59,8 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
     if (redirect) navigate(redirect, true)
   }, [redirect])
   const waitingForValidPage = Boolean(redirect || (ran && d && d.items.length === 0 && (res.stale || d.total > 0)))
-  const liveSummary = !ran || res.error || !d || waitingForValidPage ? "" : d.items.length === 0 ? "No items match this search." : plural(d.total, "item")
+  const showResults = Boolean(ran && d && !res.error && !res.stale && !waitingForValidPage)
+  const liveSummary = !showResults || !d ? "" : d.items.length === 0 ? "No items match this search." : plural(d.total, "item")
 
   const submit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -109,7 +110,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
           </NativeSelect>
         </div>
         <Button type="submit">Run search</Button>
-        {d && ran && !waitingForValidPage ? (
+        {showResults && d ? (
           <span className="ml-auto self-center font-mono text-xs text-ink-muted tabular-nums">
             {plural(d.total, "item")} · {freshness(res.at, res.refreshing)}
           </span>
@@ -117,11 +118,9 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
       </form>
       {!ran ? (
         <Message>Run a search to see exactly what a Torznab client would be given. It reads the store and sends nothing to the site.</Message>
-      ) : res.error ? (
-        <div role="alert" className="flex flex-1">
-          <Message>{res.error}</Message>
-        </div>
-      ) : !d || waitingForValidPage ? (
+      ) : res.error && !res.stale ? (
+        <Failed error={res.error} onRetry={res.reload} />
+      ) : !showResults || !d ? (
         <Loading />
       ) : d.items.length === 0 ? (
         <Message>No items match this search. Try fewer words, or leave out the season and episode.</Message>
@@ -156,7 +155,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
           })}
         </DataTable>
       )}
-      {d && ran && !res.error && !waitingForValidPage ? <Pager page={page} pageSize={d.page_size} total={d.total} href={(p) => withParams("search", params, { page: p })} /> : null}
+      {showResults && d ? <Pager page={page} pageSize={d.page_size} total={d.total} href={(p) => withParams("search", params, { page: p })} /> : null}
     </div>
   )
 }

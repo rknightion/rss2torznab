@@ -4,7 +4,7 @@ import { useApi, type Activity } from "@/lib/api"
 import { absolute, bytes, count, plural, relative } from "@/lib/format"
 import { withParams } from "@/lib/route"
 import { navigate } from "@/lib/use-route"
-import { Cell, DataTable, Failed, FilterRow, freshness, Loading, Message, Row, TimeCell } from "@/parts/parts"
+import { Cell, DataTable, Failed, FilterRow, freshness, Loading, Message, Row, StaleAlert, TimeCell } from "@/parts/parts"
 
 export function ActivityPage({ params, now }: { params: URLSearchParams; now: number }) {
   const res = useApi<Activity>("activity", 60_000)
@@ -21,6 +21,7 @@ export function ActivityPage({ params, now }: { params: URLSearchParams; now: nu
           <TabsTrigger value="backups">Backups</TabsTrigger>
         </TabsList>
       </FilterRow>
+      {res.error ? <StaleAlert error={res.error} onRetry={res.reload} className="my-2 shrink-0" /> : null}
       <TabsContent value="gaps" className="flex min-h-0 flex-col">
         {d.gaps.length ? (
           <DataTable fill minWidth="min-w-[44rem]" columns={[{ label: "Feed" }, { label: "After id", width: "w-28", right: true }, { label: "Before id", width: "w-28", right: true }, { label: "Found", width: "w-28" }, { label: "Status", width: "w-3/10" }]}>

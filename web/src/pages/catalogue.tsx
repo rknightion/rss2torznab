@@ -5,7 +5,7 @@ import { useApi, type CatalogueData } from "@/lib/api"
 import { absolute, count, plural, relative } from "@/lib/format"
 import { clampedPageLink, link, parsePage, withParams } from "@/lib/route"
 import { navigate } from "@/lib/use-route"
-import { Cell, DataTable, Failed, FilterRow, freshness, IdLink, Loading, Message, Pager, Row, SearchField, TimeCell } from "@/parts/parts"
+import { Cell, DataTable, Failed, FilterRow, freshness, IdLink, Loading, Message, Pager, Row, SearchField, StaleAlert, TimeCell } from "@/parts/parts"
 
 const PAGE = 200
 
@@ -48,7 +48,10 @@ export function CataloguePage({ params, now }: { params: URLSearchParams; now: n
           <Loading />
         )
       ) : !d.on ? (
-        <Message>Sonarr is not connected. Set sonarr.url and its API key to match releases to your series.</Message>
+        <>
+          {res.error ? <StaleAlert error={res.error} onRetry={res.reload} className="mb-3 shrink-0" /> : null}
+          <Message>Sonarr is not connected. Set sonarr.url and its API key to match releases to your series.</Message>
+        </>
       ) : (
         <Tabs value={state} onValueChange={(v) => set({ state: String(v) })} className="min-h-0 flex-1 gap-0">
           <FilterRow
@@ -61,6 +64,7 @@ export function CataloguePage({ params, now }: { params: URLSearchParams; now: n
               <TabsTrigger value="without">Without releases</TabsTrigger>
             </TabsList>
           </FilterRow>
+          {res.error ? <StaleAlert error={res.error} onRetry={res.reload} className="my-2 shrink-0" /> : null}
           <TabsContent value={state} className="flex min-h-0 flex-col">
             {redirect ? (
               <Loading />
