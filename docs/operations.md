@@ -27,7 +27,9 @@ A command that the binary does not know exits with status 2 and a list of the co
 
 ## Start, stop and change configuration
 
-The service reads its configuration once, at start. Change the file or the environment, then restart the container. On `SIGTERM` or `SIGINT` it stops accepting requests, gives an in-flight poll up to 10 seconds to finish, and flushes telemetry before it exits.
+The service reads its configuration once, at start. Change the file or the environment, then restart the container. On `SIGTERM` or `SIGINT`, it stops accepting requests, abandons downloads still waiting at the site gate, gives in-flight HTTP requests, polls and started torrent downloads up to 10 seconds to finish, stops qBittorrent rename watches (up to 2 seconds per active request), and flushes telemetry (up to 5 seconds) before closing the store and exiting.
+
+The worst-case stop takes about 17 seconds (10 seconds grace for HTTP, polls and in-flight downloads running together, up to 2 seconds for qBittorrent, and up to 5 seconds for telemetry), above Docker's 10-second default. Set `stop_grace_period: 30s` in Compose (as in `examples/compose.yml`) so Docker does not send `SIGKILL` before the store closes.
 
 Restarting never causes an early poll. The schedule and the gate state are kept in the database, so the first poll after a restart waits for the persisted next-poll time.
 

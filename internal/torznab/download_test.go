@@ -7,12 +7,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/rknightion/rss2torznab/internal/model"
+	"github.com/rknightion/rss2torznab/internal/ratelimit"
 	"github.com/rknightion/rss2torznab/internal/search"
 	"github.com/rknightion/rss2torznab/internal/search/searchtest"
+	"github.com/rknightion/rss2torznab/internal/store"
+	"github.com/rknightion/rss2torznab/internal/testutil"
 	"github.com/rknightion/rss2torznab/internal/tracker"
 )
 
@@ -341,6 +345,212 @@ func TestDownloadCacheByteBudget(t *testing.T) {
 		}
 		if got := h.fetch.callCount(); got != 1 {
 			t.Fatalf("calls = %d, want 1", got)
+		}
+	})
+}
+
+type shutdownTestSource struct {
+	baseURL string
+}
+
+func (s shutdownTestSource) DownloadURL(id int64) string {
+	return fmt.Sprintf("%s/torrent/download/%d.PLACEHOLDERKEY", s.baseURL, id)
+}
+
+func (shutdownTestSource) ValidateTorrent(b []byte) (string, error) {
+	return cacheTestSource{}.ValidateTorrent(b)
+}
+
+func TestDownloadShutdown(t *testing.T) {
+	setup := func(t *testing.T, grace time.Duration, handler http.HandlerFunc) (*Server, *store.Store, *testutil.FakeClock, func()) {
+		t.Helper()
+		st := searchtest.Open(t)
+		searchtest.Seed(t, st,
+			searchtest.Spec{ID: 1, Name: "show one", Type: "HD1080p", Season: searchtest.I(1), Ep: searchtest.I(1), Forms: model.FormStandard},
+			searchtest.Spec{ID: 2, Name: "show two", Type: "HD1080p", Season: searchtest.I(1), Ep: searchtest.I(2), Forms: model.FormStandard},
+		)
+		clk := testutil.NewFakeClock(searchtest.Base.Add(24 * time.Hour))
+		gate, err := ratelimit.New(context.Background(), 10*time.Second, clk, st, "fp", ratelimit.WithRand(func() float64 { return 0 }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		trackerSrv := httptest.NewServer(handler)
+		client := tracker.NewClient(gate, tracker.Options{
+			UserAgent:    "test-agent/1",
+			FetchTimeout: 5 * time.Second,
+			Clock:        clk,
+		})
+		srv := New(Config{
+			APIKey:        "PLACEHOLDERKEY",
+			WaitMax:       70 * time.Second,
+			ShutdownGrace: grace,
+			Now:           clk.Now,
+		}, Deps{
+			Search: search.New(st, searchtest.Fold, searchtest.Renderer{}, nil, search.Options{
+				TypeCategories: map[string]int{"HD1080p": search.CatHD},
+			}),
+			Releases: st,
+			Fetch:    client,
+			Source:   shutdownTestSource{baseURL: trackerSrv.URL},
+		})
+		return srv, st, clk, trackerSrv.Close
+	}
+
+	t.Run("AC1 in-flight fetch whose client disconnected completes inside grace and records infohash", func(t *testing.T) {
+		inflight, release := make(chan struct{}), make(chan struct{})
+		srv, st, _, stopTracker := setup(t, 5*time.Second, func(w http.ResponseWriter, r *http.Request) {
+			close(inflight)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+			_, _ = w.Write(torrentOfSize(32, 'a'))
+		})
+		defer stopTracker()
+
+		reqCtx, reqCancel := context.WithCancel(context.Background())
+		reqDone := make(chan struct{})
+		go func() {
+			defer close(reqDone)
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/download/1?apikey=PLACEHOLDERKEY", nil).WithContext(reqCtx)
+			srv.Handler().ServeHTTP(rec, req)
+		}()
+		<-inflight
+		reqCancel()
+		<-reqDone
+
+		shutdownDone := make(chan error, 1)
+		go func() { shutdownDone <- srv.Shutdown(context.Background()) }()
+
+		select {
+		case err := <-shutdownDone:
+			t.Fatalf("Shutdown returned before in-flight fetch finished: %v", err)
+		case <-time.After(30 * time.Millisecond):
+		}
+
+		close(release)
+		if err := <-shutdownDone; err != nil {
+			t.Fatalf("Shutdown = %v, want nil", err)
+		}
+		hit, err := st.Get(context.Background(), 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if hit.Release.Infohash == nil {
+			t.Fatal("infohash was not recorded before Shutdown returned")
+		}
+	})
+
+	t.Run("AC2 fetch waiting at gate is abandoned at shutdown and sends nothing while in-flight completes", func(t *testing.T) {
+		inflight1, release1 := make(chan struct{}), make(chan struct{})
+		var req1Hits, req2Hits atomic.Int32
+		srv, st, clk, stopTracker := setup(t, 5*time.Second, func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/torrent/download/1.PLACEHOLDERKEY":
+				req1Hits.Add(1)
+				close(inflight1)
+				select {
+				case <-release1:
+				case <-r.Context().Done():
+					return
+				}
+				_, _ = w.Write(torrentOfSize(32, 'a'))
+			case "/torrent/download/2.PLACEHOLDERKEY":
+				req2Hits.Add(1)
+				_, _ = w.Write(torrentOfSize(32, 'b'))
+			}
+		})
+		defer stopTracker()
+
+		done1 := make(chan int, 1)
+		go func() {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/download/1?apikey=PLACEHOLDERKEY", nil)
+			srv.Handler().ServeHTTP(rec, req)
+			done1 <- rec.Code
+		}()
+		<-inflight1
+
+		// Second request must queue behind the 10s gate gap.
+		done2 := make(chan int, 1)
+		go func() {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/download/2?apikey=PLACEHOLDERKEY", nil)
+			srv.Handler().ServeHTTP(rec, req)
+			done2 <- rec.Code
+		}()
+		clk.WaitForWaiters(t, 1)
+
+		shutdownDone := make(chan error, 1)
+		go func() { shutdownDone <- srv.Shutdown(context.Background()) }()
+
+		// Request 2 should abort immediately without waiting for the 10s gate timer.
+		select {
+		case code := <-done2:
+			if code == http.StatusOK {
+				t.Fatalf("gate-queued request returned 200 during shutdown")
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("gate-queued request did not abort on shutdown")
+		}
+
+		// Even if clock advances past minGap now, request 2 must never send.
+		clk.Advance(15 * time.Second)
+		close(release1)
+		if code := <-done1; code != http.StatusOK {
+			t.Fatalf("in-flight request code = %d, want 200", code)
+		}
+		if err := <-shutdownDone; err != nil {
+			t.Fatalf("Shutdown = %v, want nil", err)
+		}
+		if req1Hits.Load() != 1 {
+			t.Fatalf("req1Hits = %d, want 1", req1Hits.Load())
+		}
+		if req2Hits.Load() != 0 {
+			t.Fatalf("req2Hits = %d, want 0 (gate waiter sent after shutdown)", req2Hits.Load())
+		}
+		hit, err := st.Get(context.Background(), 1)
+		if err != nil || hit.Release.Infohash == nil {
+			t.Fatalf("in-flight infohash not recorded: hit=%+v err=%v", hit.Release, err)
+		}
+	})
+
+	t.Run("AC3 hung fetch is cancelled when shutdown grace expires", func(t *testing.T) {
+		inflight, aborted := make(chan struct{}), make(chan struct{})
+		srv, _, _, stopTracker := setup(t, 80*time.Millisecond, func(w http.ResponseWriter, r *http.Request) {
+			close(inflight)
+			<-r.Context().Done()
+			close(aborted)
+		})
+		defer stopTracker()
+
+		reqCtx, reqCancel := context.WithCancel(context.Background())
+		reqDone := make(chan struct{})
+		go func() {
+			defer close(reqDone)
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, "/download/1?apikey=PLACEHOLDERKEY", nil).WithContext(reqCtx)
+			srv.Handler().ServeHTTP(rec, req)
+		}()
+		<-inflight
+		reqCancel()
+		<-reqDone
+
+		start := time.Now()
+		err := srv.Shutdown(context.Background())
+		elapsed := time.Since(start)
+		if err == nil {
+			t.Fatal("Shutdown = nil, want deadline error for hung fetch")
+		}
+		if elapsed > 2*time.Second {
+			t.Fatalf("Shutdown took %v, exceeded grace", elapsed)
+		}
+		select {
+		case <-aborted:
+		case <-time.After(2 * time.Second):
+			t.Fatal("hung tracker request was not cancelled when grace expired")
 		}
 	})
 }

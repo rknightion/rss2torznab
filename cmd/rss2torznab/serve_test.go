@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -226,5 +227,135 @@ func TestServeShutdown(t *testing.T) {
 				t.Fatal("infohash was not recorded before store closed")
 			}
 		})
+	}
+}
+
+func TestServeShutdownAbandonsGateWaiter(t *testing.T) {
+	const testAPIKey = "PLACEHOLDERKEY00000000000000000000"
+	validTorrent := []byte("d4:infod4:name4:testee")
+
+	dataDir := t.TempDir()
+	dbPath := filepath.Join(dataDir, "rss2torznab.db")
+	now := time.Now().UTC().Add(-time.Hour)
+	st, err := store.Open(context.Background(), dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = st.UpsertFeedItems(context.Background(), []model.Release{
+		{TorrentID: 1, RawTitle: "Show One S01E01 [1080p]", Type: "HD1080p", CategoryName: "HD1080p", PublishedAt: now, FirstSeenAt: now, LastSeenAt: now, Source: "feed:latest"},
+		{TorrentID: 2, RawTitle: "Show Two S01E01 [1080p]", Type: "HD1080p", CategoryName: "HD1080p", PublishedAt: now, FirstSeenAt: now, LastSeenAt: now, Source: "feed:latest"},
+	}, func(r model.Release) model.Keys { return model.Keys{NameFold: r.RawTitle} })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	inflight1, release1 := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	var hits2 atomic.Int32
+	trackerSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/torrent/download/2.PLACEHOLDERKEY" {
+			hits2.Add(1)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(validTorrent)
+			return
+		}
+		once.Do(func() { close(inflight1) })
+		select {
+		case <-release1:
+		case <-r.Context().Done():
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(validTorrent)
+	}))
+	defer trackerSrv.Close()
+
+	addr := freeLoopbackAddr(t)
+	one := 1
+	cfg := &config.Config{
+		Listen:    addr,
+		PublicURL: "http://" + addr,
+		DataDir:   dataDir,
+		APIKey:    testAPIKey,
+		LogLevel:  "error",
+		Site: config.Site{
+			Adapter:      "unit3d",
+			BaseURL:      trackerSrv.URL,
+			RSSKey:       "PLACEHOLDERKEY",
+			UserAgent:    "test-agent/1",
+			MinGap:       config.Duration(5 * time.Second),
+			ReleaseGroup: "EXAMPLEGRP",
+			FlagLabels:   "unknown",
+			Categories:   []config.Category{{ID: 1, Name: "HD1080p"}},
+			Types:        []config.SiteType{{Name: "HD1080p", Category: 5040}},
+		},
+		Feeds:    []config.Feed{{Name: "latest", ID: 1, Interval: config.Duration(30 * time.Minute)}},
+		Torznab:  config.Torznab{Seeders: &one, Peers: &one},
+		Download: config.Download{WaitMax: config.Duration(70 * time.Second), FetchTimeout: config.Duration(20 * time.Second)},
+		Backup:   config.Backup{Keep: 1},
+	}
+
+	serveCtx, serveCancel := context.WithCancel(context.Background())
+	defer serveCancel()
+	serveErr := make(chan error, 1)
+	go func() {
+		serveErr <- serve(serveCtx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	}()
+	waitHealthy(t, addr)
+
+	// Start download 1 and hold it in flight.
+	resp1 := make(chan int, 1)
+	go func() {
+		tr := &http.Transport{DisableKeepAlives: true}
+		defer tr.CloseIdleConnections()
+		res, err := (&http.Client{Transport: tr}).Get(fmt.Sprintf("http://%s/download/1?apikey=%s", addr, testAPIKey))
+		if err != nil {
+			resp1 <- 0
+			return
+		}
+		_ = res.Body.Close()
+		resp1 <- res.StatusCode
+	}()
+	<-inflight1
+
+	// Start download 2 while download 1 holds the 5s min_gap gate.
+	resp2 := make(chan int, 1)
+	go func() {
+		tr := &http.Transport{DisableKeepAlives: true}
+		defer tr.CloseIdleConnections()
+		res, err := (&http.Client{Transport: tr}).Get(fmt.Sprintf("http://%s/download/2?apikey=%s", addr, testAPIKey))
+		if err != nil {
+			resp2 <- 0
+			return
+		}
+		_ = res.Body.Close()
+		resp2 <- res.StatusCode
+	}()
+	time.Sleep(100 * time.Millisecond)
+
+	// Trigger shutdown: download 2 (waiting at gate) must abort immediately without waiting 5s,
+	// while download 1 finishes when released.
+	serveCancel()
+	select {
+	case code := <-resp2:
+		if code == http.StatusOK {
+			t.Fatalf("gate-queued download returned 200 during shutdown")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("gate-queued download did not abort promptly at shutdown")
+	}
+
+	close(release1)
+	if code := <-resp1; code != http.StatusOK {
+		t.Fatalf("in-flight download code = %d, want 200", code)
+	}
+	if err := <-serveErr; err != nil {
+		t.Fatalf("serve error = %v", err)
+	}
+	if hits2.Load() != 0 {
+		t.Fatalf("gate waiter sent %d requests after shutdown started", hits2.Load())
 	}
 }

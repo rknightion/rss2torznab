@@ -101,6 +101,17 @@ func NewClient(g *ratelimit.Gate, o Options) *Client {
 // ExpectedStart is when a request made now would leave the gate, ignoring blocks.
 func (c *Client) ExpectedStart() time.Time { return c.gate.ExpectedStart() }
 
+type gateCtxKey struct{}
+
+// WithGateContext attaches a context whose cancellation stops waiting at the gate without
+// cancelling an HTTP request that has already left the gate.
+func WithGateContext(parent, gate context.Context) context.Context {
+	if gate == nil {
+		return parent
+	}
+	return context.WithValue(parent, gateCtxKey{}, gate)
+}
+
 // Do sends one GET through the gate and classifies the reply.
 //
 // It returns an error only when no classified reply exists: *ErrBlocked, *ErrAuthFailed or
@@ -123,7 +134,21 @@ func (c *Client) Do(ctx context.Context, p Purpose, url string, maxWait time.Dur
 
 	queued := time.Now()
 	gctx, gspan := c.tracer.Start(ctx, semconv.GateAcquireSpan, trace.WithAttributes(purpose))
-	err = c.gate.Acquire(gctx, maxWait)
+	if gateCtx, ok := ctx.Value(gateCtxKey{}).(context.Context); ok && gateCtx != nil {
+		if err := gateCtx.Err(); err != nil {
+			gspan.SetStatus(codes.Error, "refused")
+			gspan.End()
+			return Response{}, refusal(p, err)
+		}
+		var cancelGate context.CancelFunc
+		gctx, cancelGate = context.WithCancel(gctx)
+		stop := context.AfterFunc(gateCtx, cancelGate)
+		err = c.gate.Acquire(gctx, maxWait)
+		stop()
+		cancelGate()
+	} else {
+		err = c.gate.Acquire(gctx, maxWait)
+	}
 	if err != nil {
 		gspan.SetStatus(codes.Error, "refused")
 	}

@@ -139,6 +139,9 @@ func (g *Gate) ExpectedStart() time.Time {
 // than that (nothing is reserved), or the context's error. On success LastRequestAt has been
 // persisted and the caller may send its request.
 func (g *Gate) Acquire(ctx context.Context, maxWait time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	g.mu.Lock()
 	now := g.clk.Now()
 	if err := g.refusal(now); err != nil {
@@ -175,6 +178,11 @@ func (g *Gate) Acquire(ctx context.Context, maxWait time.Duration) error {
 
 	for {
 		g.mu.Lock()
+		if err := ctx.Err(); err != nil {
+			g.giveBackLocked(start, prev)
+			g.mu.Unlock()
+			return err
+		}
 		now = g.clk.Now()
 		if err := g.refusal(now); err != nil {
 			g.mu.Unlock()
