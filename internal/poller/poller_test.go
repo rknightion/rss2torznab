@@ -12,6 +12,7 @@ import (
 
 	"github.com/rknightion/rss2torznab/internal/adapter"
 	"github.com/rknightion/rss2torznab/internal/adapter/unit3d"
+	"github.com/rknightion/rss2torznab/internal/catalogue"
 	"github.com/rknightion/rss2torznab/internal/config"
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/ratelimit"
@@ -635,6 +636,67 @@ func TestShutdownGivesAnInFlightPollTenSeconds(t *testing.T) {
 				t.Error("write-ahead state missing")
 			}
 		})
+	}
+}
+
+func TestFeedPollDoesNotReplaceTMDBMatchWithNameMatch(t *testing.T) {
+	ctx := context.Background()
+	h := newHarness(t, nil, reply{body: feedXML(1), class: tracker.ClassOK})
+
+	// Feed item 1 has title "Show 1 S01E01 [720p]" (name fold " show 1 ").
+	// Series 100 matches " show 1 " by name, while series 200 matches TMDB id 555.
+	series := []store.Series{
+		{TVDBID: 100, TMDBID: 0, Title: "Show 1", SeriesType: "standard", TitlesFold: []string{" show 1 "}},
+		{TVDBID: 200, TMDBID: 555, Title: "Other Series", SeriesType: "standard", TitlesFold: []string{" other series "}},
+	}
+	if _, err := h.store.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, nil, t0, nil); err != nil {
+		t.Fatal(err)
+	}
+	cat := catalogue.New(h.store, "https://sonarr.example.invalid", "PLACEHOLDERKEY")
+	if err := cat.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed imported release 1 with TMDB 555 resolved to TVDB 200 (source catalogue).
+	tmdb := int64(555)
+	tvdb := int64(200)
+	imp := model.Release{
+		TorrentID: 1, RawTitle: "Show 1 S01E01 [720p]", Type: "HD720p", SizeBytes: 1 << 30,
+		PublishedAt: t0, Source: "import", FirstSeenAt: t0, LastSeenAt: t0, SeenCount: 1,
+		TMDBID: &tmdb, TVDBID: &tvdb, TVDBSource: model.TVDBSourceCatalogue,
+	}
+	if _, err := h.store.UpsertImported(ctx, []model.Release{imp}, h.cfg.Keys); err != nil {
+		t.Fatal(err)
+	}
+
+	h.cfg.Keys = func(r model.Release) model.Keys {
+		name := strings.ToLower(strings.SplitN(r.RawTitle, " S", 2)[0])
+		return model.Keys{NameFold: " " + name + " ", Forms: model.FormStandard, Version: 1, ProfileHash: "h1"}
+	}
+	h.cfg.Enrich = func(r model.Release) model.Release {
+		cat.Matcher().Annotate(&r, h.cfg.Keys(r))
+		return r
+	}
+
+	stop, _ := h.run()
+	defer stop()
+	h.waitIdle()
+	h.clk.Advance(6 * time.Minute)
+	h.waitCalls(1)
+	h.waitIdle()
+
+	got, err := h.store.Get(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Release.Source != "feed:latest" {
+		t.Fatalf("Source = %q, want feed:latest", got.Release.Source)
+	}
+	if got.Release.TMDBID == nil || *got.Release.TMDBID != 555 {
+		t.Fatalf("TMDBID = %v, want 555", got.Release.TMDBID)
+	}
+	if got.Release.TVDBID == nil || *got.Release.TVDBID != 200 || got.Release.TVDBSource != model.TVDBSourceCatalogue {
+		t.Fatalf("TVDB = (%v, %q), want (200, %q) — feed poll replaced TMDB match with name match", got.Release.TVDBID, got.Release.TVDBSource, model.TVDBSourceCatalogue)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rknightion/rss2torznab/internal/catalogue"
 	"github.com/rknightion/rss2torznab/internal/config"
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/store"
@@ -357,5 +358,43 @@ func TestServeShutdownAbandonsGateWaiter(t *testing.T) {
 	}
 	if hits2.Load() != 0 {
 		t.Fatalf("gate waiter sent %d requests after shutdown started", hits2.Load())
+	}
+}
+
+func TestCatalogueAdapterMatchSeriesTypePrecedence(t *testing.T) {
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "rss2torznab.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = st.Close() }()
+
+	series := []store.Series{
+		{TVDBID: 1001, Title: "Harbour Lights", SeriesType: "daily", TitlesFold: []string{" harbour lights "}},
+		{TVDBID: 1003, TMDBID: 555, Title: "Still Water", SeriesType: "standard", TitlesFold: []string{" still water "}},
+	}
+	if _, err := st.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, nil, time.Now().UTC(), nil); err != nil {
+		t.Fatal(err)
+	}
+	cat := catalogue.New(st, "https://sonarr.example.invalid", "PLACEHOLDERKEY")
+	if err := cat.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	ad := catalogueAdapter{cat}
+	kHarbour := model.Keys{NameFold: " harbour lights "}
+	tvdb1003, tvdb9999, tmdb555 := int64(1003), int64(9999), int64(555)
+
+	if stype, title, ok := ad.MatchSeriesType(model.Release{TVDBID: &tvdb1003, TMDBID: &tmdb555}, kHarbour); !ok || stype != "standard" || title != "Still Water" {
+		t.Fatalf("TVDB match = (%q, %q, %v), want (standard, Still Water, true)", stype, title, ok)
+	}
+	if stype, title, ok := ad.MatchSeriesType(model.Release{TMDBID: &tmdb555}, kHarbour); !ok || stype != "standard" || title != "Still Water" {
+		t.Fatalf("TMDB match = (%q, %q, %v), want (standard, Still Water, true)", stype, title, ok)
+	}
+	if _, _, ok := ad.MatchSeriesType(model.Release{TVDBID: &tvdb9999, TMDBID: &tmdb555}, kHarbour); ok {
+		t.Fatal("unknown TVDB id fell back to TMDB/name match")
+	}
+	if stype, title, ok := ad.MatchSeriesType(model.Release{}, kHarbour); !ok || stype != "daily" || title != "Harbour Lights" {
+		t.Fatalf("name fallback = (%q, %q, %v), want (daily, Harbour Lights, true)", stype, title, ok)
 	}
 }

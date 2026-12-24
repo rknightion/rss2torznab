@@ -59,6 +59,7 @@ type Release struct {
 	GoneAt       *time.Time
 	TVDBID       *int64
 	TVDBSource   string
+	TMDBID       *int64
 	Infohash     *string
 	Snapshot     *Snapshot
 }

@@ -38,6 +38,8 @@ text. Unknown fields are ignored.
 | `uploader` | no | Uploader name; leave empty for anonymous. |
 | `info_url` | no | The tracker's page for the torrent, shown to people as a link. |
 | `tvdb_id` | no | A TVDB series id, a positive whole number. An id from an import is kept and never replaced by the Sonarr catalogue. |
+| `tmdb_id` | no | A TMDB id, a positive whole number. Stored only when `tmdb_kind` is `tv`; the Sonarr catalogue matches it to a series after `tvdb_id` and before the title. |
+| `tmdb_kind` | no | `tv` or `movie` (ignoring case). `movie` or empty is accepted without storing `tmdb_id` so a movie id never matches a TV series. |
 | `infohash` | no | 40 hexadecimal characters. |
 | `seeders`, `leechers`, `completed` | no | A snapshot of the counts, each 0 or more. A missing one counts as 0. |
 | `observed_at` | with a snapshot | When the counts were seen, RFC 3339. Required if any of the three counts is given. A snapshot older than 30 days is not served as the seeder count. |
@@ -62,7 +64,7 @@ torrent_id,title,published_at,type,size,category
 
 - A row for a torrent id that is not stored is inserted, with the source `import`.
 - A row for an id that is already stored changes nothing, except that it fills a missing TVDB id,
-  infohash or snapshot. Feed data always wins: an imported row never overwrites a title, size or
+  TMDB id, infohash or snapshot. Feed data always wins: an imported row never overwrites a title, size or
   any other field of a row the feed supplied. Such a row counts as a duplicate.
 - A bad row is skipped and recorded in the rejects file. The rest of the file is still applied.
 

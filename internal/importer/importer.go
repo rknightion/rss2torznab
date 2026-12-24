@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/rknightion/rss2torznab/internal/adapter"
+	"github.com/rknightion/rss2torznab/internal/catalogue"
 	"github.com/rknightion/rss2torznab/internal/config"
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/store"
@@ -154,8 +155,8 @@ func (r row) with(fields map[string]string, err error) row {
 // knownFields are the names a row may carry; any other property is ignored.
 var knownFields = map[string]bool{
 	"torrent_id": true, "title": true, "published_at": true, "type": true, "size_bytes": true, "size": true,
-	"category": true, "uploader": true, "info_url": true, "tvdb_id": true, "infohash": true,
-	"seeders": true, "leechers": true, "completed": true, "observed_at": true,
+	"category": true, "uploader": true, "info_url": true, "tvdb_id": true, "tmdb_id": true, "tmdb_kind": true,
+	"infohash": true, "seeders": true, "leechers": true, "completed": true, "observed_at": true,
 }
 
 func parseJSONLine(text string) (map[string]string, error) {
@@ -342,6 +343,22 @@ func (im *Importer) release(f map[string]string, now time.Time) (model.Release, 
 			return model.Release{}, rowErrf("tvdb_id: must be a positive whole number")
 		}
 		r.TVDBID = &n
+		r.TVDBSource = model.TVDBSourceImport
+	}
+	tmdbKind := strings.ToLower(strings.TrimSpace(f["tmdb_kind"]))
+	switch tmdbKind {
+	case "", "tv", "movie":
+	default:
+		return model.Release{}, rowErrf("tmdb_kind: want tv or movie, got %q", strings.TrimSpace(f["tmdb_kind"]))
+	}
+	if v := strings.TrimSpace(f["tmdb_id"]); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n <= 0 {
+			return model.Release{}, rowErrf("tmdb_id: must be a positive whole number")
+		}
+		if tmdbKind == "tv" {
+			r.TMDBID = &n
+		}
 	}
 	if v := strings.ToLower(strings.TrimSpace(f["infohash"])); v != "" {
 		if !reInfohash.MatchString(v) {
@@ -421,8 +438,17 @@ func (im *Importer) Import(ctx context.Context, path string, o Options) (Result,
 		rd = &jsonlReader{br: br, skipLine: resume}
 	}
 
+	var matcher *catalogue.Matcher
+	if series, _, err := im.st.Catalogue(ctx); err != nil {
+		return res, fmt.Errorf("import: read catalogue: %w", err)
+	} else if len(series) > 0 {
+		matcher = catalogue.NewMatcher(series)
+	}
+
 	var pending []model.Release
 	var rejects []reject
+	precomputed := map[int64]model.Keys{}
+	seenInBatch := map[int64]bool{}
 	var rows, batchNo, lastLine int
 	lastLine = resume
 	flush := func() error {
@@ -433,8 +459,17 @@ func (im *Importer) Import(ctx context.Context, path string, o Options) (Result,
 		if err := appendRejects(res.RejectsPath, rejects); err != nil {
 			return err
 		}
+		keysForBatch := im.keys
+		if len(precomputed) > 0 {
+			keysForBatch = func(r model.Release) model.Keys {
+				if k, ok := precomputed[r.TorrentID]; ok {
+					return k
+				}
+				return im.keys(r)
+			}
+		}
 		// The rows and the checkpoint commit in one transaction, so a stop cannot split them.
-		st, err := im.st.UpsertImportedWithRun(ctx, pending, im.keys, func(st store.UpsertStats) store.ImportRun {
+		st, err := im.st.UpsertImportedWithRun(ctx, pending, keysForBatch, func(st store.UpsertStats) store.ImportRun {
 			next := run
 			next.New += st.New
 			next.Duplicate += st.Duplicate + st.Filled
@@ -451,6 +486,8 @@ func (im *Importer) Import(ctx context.Context, path string, o Options) (Result,
 		run.LastLine = lastLine
 		res.Filled += st.Filled
 		pending, rejects, rows = nil, nil, 0
+		clear(precomputed)
+		clear(seenInBatch)
 		batchNo++
 		if im.afterBatch != nil {
 			return im.afterBatch(batchNo)
@@ -478,6 +515,15 @@ func (im *Importer) Import(ctx context.Context, path string, o Options) (Result,
 		if rw.err != nil {
 			rejects = append(rejects, reject{Line: rw.line, Reason: rw.err.Error()})
 		} else {
+			firstInBatch := !seenInBatch[rel.TorrentID]
+			seenInBatch[rel.TorrentID] = true
+			if matcher != nil && rel.TVDBID == nil {
+				k := im.keys(rel)
+				matcher.Annotate(&rel, k)
+				if firstInBatch {
+					precomputed[rel.TorrentID] = k
+				}
+			}
 			pending = append(pending, rel)
 		}
 		if rows >= batchSize {

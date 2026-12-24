@@ -605,3 +605,104 @@ func TestFailedRefreshRecordsFailedAtAndSuccessClearsIt(t *testing.T) {
 		t.Fatal("matcher lost stored catalogue after failed refresh")
 	}
 }
+
+func TestRefreshTMDBMatchingAndPrecedence(t *testing.T) {
+	ctx := context.Background()
+	var mode atomic.Int32
+	seriesJSON := []byte(`[
+		{"id":1,"title":"Harbour Lights","tvdbId":1001,"tmdbId":0,"seriesType":"standard"},
+		{"id":2,"title":"Still Water","tvdbId":1003,"tmdbId":555,"seriesType":"standard"},
+		{"id":3,"title":"Twin Show One","tvdbId":1006,"tmdbId":777,"seriesType":"standard"},
+		{"id":4,"title":"Twin Show Two","tvdbId":1007,"tmdbId":777,"seriesType":"standard"}
+	]`)
+	srv := sonarr(t, seriesJSON, &mode)
+	st := openStore(t)
+
+	prof, err := normalise.ProfileFromConfig(config.Site{ReleaseGroup: "EXAMPLEGRP"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := func(r model.Release) model.Keys { return normalise.Parse(r, prof).Keys() }
+	now := time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC)
+	seedTMDB := func(id int64, title string, tvdb, tmdb *int64) {
+		r := model.Release{
+			TorrentID: id, RawTitle: title, Type: "HD1080p", SizeBytes: 1 << 30,
+			PublishedAt: now.Add(time.Duration(id) * time.Minute),
+			Source:      "import", FirstSeenAt: now, LastSeenAt: now, SeenCount: 1,
+			TVDBID: tvdb, TMDBID: tmdb,
+		}
+		if tvdb != nil {
+			r.TVDBSource = model.TVDBSourceImport
+		}
+		if _, err := st.UpsertImported(ctx, []model.Release{r}, keys); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	i64 := func(v int64) *int64 { return &v }
+	// 1: TMDB 555 maps to 1003 even with no name match.
+	seedTMDB(1, "Completely Unrelated S01E01 [1080p]", nil, i64(555))
+	// 2: TMDB 555 beats name match ("Harbour Lights" -> 1001).
+	seedTMDB(2, "Harbour Lights S01E01 [1080p]", nil, i64(555))
+	// 3: Import TVDB 999 beats TMDB 555 and name match.
+	seedTMDB(3, "Harbour Lights S01E02 [1080p]", i64(999), i64(555))
+	// 4: Unmapped TMDB 888 falls back to name match ("Harbour Lights" -> 1001).
+	seedTMDB(4, "Harbour Lights S01E03 [1080p]", nil, i64(888))
+	// 5: Ambiguous TMDB 777 falls back to name match ("Harbour Lights" -> 1001).
+	seedTMDB(5, "Harbour Lights S01E04 [1080p]", nil, i64(777))
+	// 6: Ambiguous TMDB 777 with no name match stays unmatched.
+	seedTMDB(6, "No Match Here S01E01 [1080p]", nil, i64(777))
+	// 7: Nil TMDB (e.g. movie or no kind) with no name match stays unmatched.
+	seedTMDB(7, "Random Film (2024)", nil, nil)
+
+	c := New(st, srv.URL, testKey)
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	for id, want := range map[int64]struct {
+		tvdb int64
+		src  string
+	}{
+		1: {1003, model.TVDBSourceCatalogue},
+		2: {1003, model.TVDBSourceCatalogue},
+		3: {999, model.TVDBSourceImport},
+		4: {1001, model.TVDBSourceCatalogue},
+		5: {1001, model.TVDBSourceCatalogue},
+		6: {0, ""},
+		7: {0, ""},
+	} {
+		got, src := tvdbOf(t, st, id)
+		if got != want.tvdb || src != want.src {
+			t.Errorf("release %d: got (%d, %q), want (%d, %q)", id, got, src, want.tvdb, want.src)
+		}
+	}
+
+	// Reloading from store preserves TMDB matching on Matcher.
+	c2 := New(st, srv.URL, testKey)
+	if err := c2.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if se, ok := c2.Matcher().MatchTMDB(555); !ok || se.TVDBID != 1003 {
+		t.Errorf("after Load MatchTMDB(555) = (%+v, %v), want 1003", se, ok)
+	}
+	if _, ok := c2.Matcher().MatchTMDB(777); ok {
+		t.Error("after Load MatchTMDB(777) matched despite ambiguity")
+	}
+
+	// SeriesFor checks TVDB id (without falling back when unknown), then TMDB id, then name.
+	m := c2.Matcher()
+	kHarbour := keysFor("Harbour Lights", "")
+	if se, ok := m.SeriesFor(model.Release{TVDBID: i64(1003), TMDBID: i64(555)}, kHarbour); !ok || se.TVDBID != 1003 {
+		t.Errorf("SeriesFor known TVDB = (%+v, %v), want 1003", se, ok)
+	}
+	if se, ok := m.SeriesFor(model.Release{TVDBID: i64(9999), TMDBID: i64(555)}, kHarbour); ok {
+		t.Errorf("SeriesFor unknown TVDB = %+v, want no match (must not fall back)", se)
+	}
+	if se, ok := m.SeriesFor(model.Release{TMDBID: i64(555)}, kHarbour); !ok || se.TVDBID != 1003 {
+		t.Errorf("SeriesFor TMDB = (%+v, %v), want 1003", se, ok)
+	}
+	if se, ok := m.SeriesFor(model.Release{TMDBID: i64(777)}, kHarbour); !ok || se.TVDBID != 1001 {
+		t.Errorf("SeriesFor ambiguous TMDB fallback = (%+v, %v), want 1001", se, ok)
+	}
+}

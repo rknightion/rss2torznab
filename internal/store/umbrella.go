@@ -57,7 +57,7 @@ func (s *Store) UmbrellaEpisodes(ctx context.Context) ([]UmbrellaEpisode, error)
 // changed catalogue-sourced TVDB ids of stored releases in one transaction: a failure leaves the
 // old catalogue, episodes and ids. Matching runs inside the write transaction over only the
 // release columns it needs, returning the count of matched releases.
-func (s *Store) ReplaceCatalogueUmbrellaAndTVDB(ctx context.Context, series []Series, episodes []UmbrellaEpisode, at time.Time, match func(nameFold, country string) (int64, bool)) (int, error) {
+func (s *Store) ReplaceCatalogueUmbrellaAndTVDB(ctx context.Context, series []Series, episodes []UmbrellaEpisode, at time.Time, match func(tmdbID *int64, nameFold, country string) (int64, bool)) (int, error) {
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err

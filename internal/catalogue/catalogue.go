@@ -50,6 +50,7 @@ type seriesIndex struct {
 // use. A nil Matcher matches nothing.
 type Matcher struct {
 	byID     map[int64]*seriesIndex
+	tmdb     map[int64][]int64  // TMDB id to series ids
 	exact    map[string][]int64 // padded folded title to series ids
 	stripped map[string][]int64 // padded year-stripped title to series ids
 
@@ -65,13 +66,16 @@ type Matcher struct {
 // year-stripped form only matches a release that carries no country tag, and only when it belongs
 // to exactly one series.
 func NewMatcher(series []store.Series) *Matcher {
-	m := &Matcher{byID: map[int64]*seriesIndex{}, exact: map[string][]int64{}, stripped: map[string][]int64{}}
+	m := &Matcher{byID: map[int64]*seriesIndex{}, tmdb: map[int64][]int64{}, exact: map[string][]int64{}, stripped: map[string][]int64{}}
 	for _, se := range series {
 		if se.TVDBID <= 0 {
 			continue
 		}
 		idx := &seriesIndex{series: se}
 		m.byID[se.TVDBID] = idx
+		if se.TMDBID > 0 {
+			m.tmdb[se.TMDBID] = appendID(m.tmdb[se.TMDBID], se.TVDBID)
+		}
 		guess := map[string]bool{}
 		for _, t := range se.TitlesFold {
 			if g := reYearTitle.FindStringSubmatch(t); g != nil {
@@ -140,13 +144,55 @@ func (m *Matcher) Match(k model.Keys) (store.Series, bool) {
 	return m.byID[ids[0]].series, true
 }
 
+// MatchTMDB finds the single series with tmdbID. An ambiguous or unknown id returns false.
+func (m *Matcher) MatchTMDB(tmdbID int64) (store.Series, bool) {
+	if m == nil || tmdbID <= 0 {
+		return store.Series{}, false
+	}
+	ids := m.tmdb[tmdbID]
+	if len(ids) != 1 {
+		return store.Series{}, false
+	}
+	return m.byID[ids[0]].series, true
+}
+
+// MatchRelease finds the series a release belongs to, trying its TMDB id first and falling back
+// to name matching when the TMDB id is absent, unmapped or ambiguous.
+func (m *Matcher) MatchRelease(tmdbID *int64, k model.Keys) (store.Series, bool) {
+	if m == nil {
+		return store.Series{}, false
+	}
+	if tmdbID != nil {
+		if se, ok := m.MatchTMDB(*tmdbID); ok {
+			return se, true
+		}
+	}
+	return m.Match(k)
+}
+
+// SeriesFor resolves the series a stored release belongs to for rendering, checking its TVDB id
+// first (without falling back to another series if that TVDB id is unknown to the catalogue), then
+// its TMDB id, and finally name matching.
+func (m *Matcher) SeriesFor(r model.Release, k model.Keys) (store.Series, bool) {
+	if m == nil {
+		return store.Series{}, false
+	}
+	if r.TVDBID != nil {
+		if idx := m.byID[*r.TVDBID]; idx != nil {
+			return idx.series, true
+		}
+		return store.Series{}, false
+	}
+	return m.MatchRelease(r.TMDBID, k)
+}
+
 // Annotate sets a release's TVDB id from the catalogue when it has none. An id already on the
 // release (from an import) is never replaced.
 func (m *Matcher) Annotate(r *model.Release, k model.Keys) {
 	if r.TVDBID != nil {
 		return
 	}
-	if se, ok := m.Match(k); ok {
+	if se, ok := m.MatchRelease(r.TMDBID, k); ok {
 		id := se.TVDBID
 		r.TVDBID, r.TVDBSource = &id, model.TVDBSourceCatalogue
 	}
@@ -244,6 +290,7 @@ func (c *Catalogue) Load(ctx context.Context) error {
 type sonarrSeries struct {
 	ID              int64  `json:"id"`
 	TVDBID          int64  `json:"tvdbId"`
+	TMDBID          int64  `json:"tmdbId"`
 	Title           string `json:"title"`
 	CleanTitle      string `json:"cleanTitle"`
 	SeriesType      string `json:"seriesType"`
@@ -322,7 +369,11 @@ func toStoreSeries(in []sonarrSeries) []store.Series {
 		if len(titles) == 0 {
 			continue
 		}
-		out = append(out, store.Series{TVDBID: s.TVDBID, Title: title, SeriesType: typ, TitlesFold: titles})
+		var tmdbID int64
+		if s.TMDBID > 0 {
+			tmdbID = s.TMDBID
+		}
+		out = append(out, store.Series{TVDBID: s.TVDBID, TMDBID: tmdbID, Title: title, SeriesType: typ, TitlesFold: titles})
 	}
 	return out
 }
@@ -376,8 +427,8 @@ func (c *Catalogue) refresh(ctx context.Context) error {
 	m := NewUmbrellaMatcher(series, c.umbrella, eps)
 
 	at := c.now().UTC().Truncate(time.Second)
-	matched, err := c.st.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, eps, at, func(nameFold, country string) (int64, bool) {
-		if se, ok := m.Match(model.Keys{NameFold: nameFold, Country: country}); ok {
+	matched, err := c.st.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, eps, at, func(tmdbID *int64, nameFold, country string) (int64, bool) {
+		if se, ok := m.MatchRelease(tmdbID, model.Keys{NameFold: nameFold, Country: country}); ok {
 			return se.TVDBID, true
 		}
 		return 0, false

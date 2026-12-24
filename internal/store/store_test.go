@@ -196,7 +196,7 @@ func TestCatalogueTVDBNeverOverwritesImport(t *testing.T) {
 	b.TVDBID = &tv
 	_, _ = s.UpsertFeedItems(ctx, []model.Release{a}, keysFromTitle)
 	_, _ = s.UpsertImported(ctx, []model.Release{b}, keysFromTitle)
-	match := func(nameFold, _ string) (int64, bool) {
+	match := func(_ *int64, nameFold, _ string) (int64, bool) {
 		switch nameFold {
 		case " a ":
 			return 99, true
@@ -226,7 +226,7 @@ func TestReplaceCatalogueUmbrellaAndTVDBIsAtomic(t *testing.T) {
 	d, _ := model.ParseDate("2026-11-28")
 	oldSeries := []Series{{TVDBID: 5, Title: "Old", SeriesType: "standard", TitlesFold: []string{" old "}}}
 	oldEps := []UmbrellaEpisode{{TVDBID: 5, Season: 2026, Episode: 62, AirDate: d, Title: "Old Ep"}}
-	if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, oldSeries, oldEps, t0, func(string, string) (int64, bool) { return 5, true }); err != nil {
+	if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, oldSeries, oldEps, t0, func(*int64, string, string) (int64, bool) { return 5, true }); err != nil {
 		t.Fatal(err)
 	}
 	// Make the id update fail after the catalogue and umbrella statements have run.
@@ -235,7 +235,7 @@ func TestReplaceCatalogueUmbrellaAndTVDBIsAtomic(t *testing.T) {
 	}
 	newSeries := []Series{{TVDBID: 6, Title: "New", SeriesType: "standard", TitlesFold: []string{" new "}}}
 	newEps := []UmbrellaEpisode{{TVDBID: 6, Season: 2026, Episode: 1, AirDate: d, Title: "New Ep"}}
-	if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, newSeries, newEps, t0.Add(time.Hour), func(string, string) (int64, bool) { return 6, true }); err == nil {
+	if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, newSeries, newEps, t0.Add(time.Hour), func(*int64, string, string) (int64, bool) { return 6, true }); err == nil {
 		t.Fatal("expected failure")
 	}
 	got, at, err := s.Catalogue(ctx)
@@ -300,7 +300,7 @@ func TestReplaceCatalogueUmbrellaAndTVDBDiffOnly(t *testing.T) {
 		}
 	}
 
-	match1 := func(nameFold, country string) (int64, bool) {
+	match1 := func(_ *int64, nameFold, country string) (int64, bool) {
 		switch nameFold {
 		case " keep ":
 			return 101, true
@@ -331,7 +331,7 @@ func TestReplaceCatalogueUmbrellaAndTVDBDiffOnly(t *testing.T) {
 
 	// Keep 1, change 2 (102->202), remove 3 (103->nil), add 4 (nil->104), leave 5 (import) & 6 (miss).
 	resetUpdates()
-	match2 := func(nameFold, country string) (int64, bool) {
+	match2 := func(_ *int64, nameFold, country string) (int64, bool) {
 		switch nameFold {
 		case " keep ":
 			return 101, true
@@ -635,4 +635,105 @@ func TestFeedUpsertClearsGoneAt(t *testing.T) {
 			t.Fatalf("search returned gone releases after import: %d hits, err=%v", len(hits), err)
 		}
 	})
+}
+
+func TestTMDBImportFillAndFeedPrecedence(t *testing.T) {
+	ctx := context.Background()
+	s, _ := open(t)
+
+	// Store catalogue: tmdb 555 -> tvdb 200 (different from name match 100); tmdb 777 is ambiguous (300 & 301).
+	catSeries := []Series{
+		{TVDBID: 100, TMDBID: 0, Title: "Show A", SeriesType: "standard", TitlesFold: []string{" show a "}},
+		{TVDBID: 200, TMDBID: 555, Title: "Show B", SeriesType: "standard", TitlesFold: []string{" show b "}},
+		{TVDBID: 300, TMDBID: 777, Title: "Ambiguous One", SeriesType: "standard", TitlesFold: []string{" ambiguous one "}},
+		{TVDBID: 301, TMDBID: 777, Title: "Ambiguous Two", SeriesType: "standard", TitlesFold: []string{" ambiguous two "}},
+	}
+	if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, catSeries, nil, t0, nil); err != nil {
+		t.Fatal(err)
+	}
+	gotCat, _, err := s.Catalogue(ctx)
+	if err != nil || len(gotCat) != 4 || gotCat[1].TMDBID != 555 {
+		t.Fatalf("stored catalogue TMDBID lost: %+v %v", gotCat, err)
+	}
+
+	// Feed item 1 matched by name (tvdb 100), missing tmdb_id.
+	feed1 := rel(1, "Show A S01E01")
+	id100 := int64(100)
+	feed1.TVDBID, feed1.TVDBSource = &id100, model.TVDBSourceCatalogue
+	// Feed item 2 has an import tvdb_id (999), missing tmdb_id.
+	feed2 := rel(2, "Show A S01E02")
+	id999 := int64(999)
+	feed2.TVDBID, feed2.TVDBSource = &id999, model.TVDBSourceImport
+	// Feed item 3 matched by name (tvdb 100), missing tmdb_id, will get ambiguous tmdb_id 777.
+	feed3 := rel(3, "Show A S01E03")
+	feed3.TVDBID, feed3.TVDBSource = &id100, model.TVDBSourceCatalogue
+	if _, err := s.UpsertFeedItems(ctx, []model.Release{feed1, feed2, feed3}, keysFromTitle); err != nil {
+		t.Fatal(err)
+	}
+
+	tmdb555 := int64(555)
+	tmdb777 := int64(777)
+	imp1 := rel(1, "Show A S01E01")
+	imp1.TMDBID = &tmdb555
+	imp2 := rel(2, "Show A S01E02")
+	imp2.TMDBID = &tmdb555
+	imp3 := rel(3, "Show A S01E03")
+	imp3.TMDBID = &tmdb777
+	st, err := s.UpsertImported(ctx, []model.Release{imp1, imp2, imp3}, keysFromTitle)
+	if err != nil || st.Filled != 3 {
+		t.Fatalf("first import fill: %+v %v", st, err)
+	}
+
+	// Second identical import changes nothing.
+	st2, err := s.UpsertImported(ctx, []model.Release{imp1, imp2, imp3}, keysFromTitle)
+	if err != nil || st2.Duplicate != 3 || st2.Filled != 0 {
+		t.Fatalf("second identical import: %+v %v", st2, err)
+	}
+
+	// Existing non-null tmdb_id is never overwritten by a later import with a different tmdb_id.
+	tmdb666 := int64(666)
+	imp1Other := rel(1, "Show A S01E01")
+	imp1Other.TMDBID = &tmdb666
+	if st3, err := s.UpsertImported(ctx, []model.Release{imp1Other}, keysFromTitle); err != nil || st3.Duplicate != 1 || st3.Filled != 0 {
+		t.Fatalf("overwrite existing tmdb_id: %+v %v", st3, err)
+	}
+
+	// Check precedence after import:
+	// 1: TMDB match (200, catalogue) replaced name match (100).
+	// 2: import TVDB (999, import) kept over TMDB (555 -> 200).
+	// 3: ambiguous TMDB (777) kept name match (100, catalogue).
+	h1, _ := s.Get(ctx, 1)
+	h2, _ := s.Get(ctx, 2)
+	h3, _ := s.Get(ctx, 3)
+	if h1.Release.TMDBID == nil || *h1.Release.TMDBID != 555 || h1.Release.TVDBID == nil || *h1.Release.TVDBID != 200 || h1.Release.TVDBSource != model.TVDBSourceCatalogue {
+		t.Fatalf("release 1: tmdb=%v tvdb=%v src=%q", h1.Release.TMDBID, h1.Release.TVDBID, h1.Release.TVDBSource)
+	}
+	if h2.Release.TMDBID == nil || *h2.Release.TMDBID != 555 || h2.Release.TVDBID == nil || *h2.Release.TVDBID != 999 || h2.Release.TVDBSource != model.TVDBSourceImport {
+		t.Fatalf("release 2: tmdb=%v tvdb=%v src=%q", h2.Release.TMDBID, h2.Release.TVDBID, h2.Release.TVDBSource)
+	}
+	if h3.Release.TMDBID == nil || *h3.Release.TMDBID != 777 || h3.Release.TVDBID == nil || *h3.Release.TVDBID != 100 || h3.Release.TVDBSource != model.TVDBSourceCatalogue {
+		t.Fatalf("release 3: tmdb=%v tvdb=%v src=%q", h3.Release.TMDBID, h3.Release.TVDBID, h3.Release.TVDBSource)
+	}
+
+	// Later feed poll tries to set name match (100) on all three:
+	// 1 keeps TMDB match (200), 2 keeps import (999), 3 uses name match (100).
+	poll1, poll2, poll3 := rel(1, "Show A S01E01"), rel(2, "Show A S01E02"), rel(3, "Show A S01E03")
+	poll1.TVDBID, poll1.TVDBSource = &id100, model.TVDBSourceCatalogue
+	poll2.TVDBID, poll2.TVDBSource = &id100, model.TVDBSourceCatalogue
+	poll3.TVDBID, poll3.TVDBSource = &id100, model.TVDBSourceCatalogue
+	if _, err := s.UpsertFeedItems(ctx, []model.Release{poll1, poll2, poll3}, keysFromTitle); err != nil {
+		t.Fatal(err)
+	}
+	h1, _ = s.Get(ctx, 1)
+	h2, _ = s.Get(ctx, 2)
+	h3, _ = s.Get(ctx, 3)
+	if *h1.Release.TVDBID != 200 || h1.Release.TVDBSource != model.TVDBSourceCatalogue {
+		t.Fatalf("feed poll replaced TMDB match on release 1: tvdb=%d src=%q", *h1.Release.TVDBID, h1.Release.TVDBSource)
+	}
+	if *h2.Release.TVDBID != 999 || h2.Release.TVDBSource != model.TVDBSourceImport {
+		t.Fatalf("feed poll replaced import id on release 2: tvdb=%d src=%q", *h2.Release.TVDBID, h2.Release.TVDBSource)
+	}
+	if *h3.Release.TVDBID != 100 || h3.Release.TVDBSource != model.TVDBSourceCatalogue {
+		t.Fatalf("feed poll lost name match fallback on release 3: tvdb=%d src=%q", *h3.Release.TVDBID, h3.Release.TVDBSource)
+	}
 }

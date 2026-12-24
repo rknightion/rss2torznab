@@ -36,8 +36,9 @@ type Catalogue interface {
 	TitlesFor(tvdbID int64) []string
 	// SeriesType returns "standard", "daily" or "anime", or "" for an unknown series.
 	SeriesType(tvdbID int64) string
-	// MatchSeriesType matches a release to exactly one series by name, year and country rules.
-	MatchSeriesType(k model.Keys) (seriesType string, title string, ok bool)
+	// MatchSeriesType resolves a release's series (by TVDB id, TMDB id, then name) and returns its
+	// series type and canonical Sonarr title.
+	MatchSeriesType(r model.Release, k model.Keys) (seriesType string, title string, ok bool)
 }
 
 // Umbrella is the optional umbrella-series side of a Catalogue. An umbrella series is a TVDB series
@@ -705,9 +706,9 @@ func (s *Searcher) itemsFor(h store.Hit, pl plan) []itemPlan {
 	var seriesType, echo string
 	typed := false
 	if s.cat != nil {
-		if st, title, ok := s.cat.MatchSeriesType(h.Keys); ok {
+		if st, title, ok := s.cat.MatchSeriesType(h.Release, h.Keys); ok {
 			seriesType, echo, typed = st, title, true
-		} else if pl.tvdb != nil {
+		} else if pl.tvdb != nil && h.Release.TVDBID == nil {
 			if st := s.cat.SeriesType(*pl.tvdb); st != "" {
 				seriesType, typed = st, true
 			}

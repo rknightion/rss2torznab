@@ -324,8 +324,8 @@ type catalogueAdapter struct{ c *catalogue.Catalogue }
 
 func (a catalogueAdapter) TitlesFor(id int64) []string { return a.c.Matcher().TitlesFor(id) }
 func (a catalogueAdapter) SeriesType(id int64) string  { return a.c.Matcher().SeriesType(id) }
-func (a catalogueAdapter) MatchSeriesType(k model.Keys) (string, string, bool) {
-	s, ok := a.c.Matcher().Match(k)
+func (a catalogueAdapter) MatchSeriesType(r model.Release, k model.Keys) (string, string, bool) {
+	s, ok := a.c.Matcher().SeriesFor(r, k)
 	if !ok {
 		return "", "", false
 	}
@@ -352,6 +352,7 @@ func (a catalogueAdapter) IsStrand(h store.Hit) bool { return a.c.Matcher().IsSt
 
 // Compile-time checks that the service serves umbrella series.
 var (
+	_ search.Catalogue       = catalogueAdapter{}
 	_ search.Umbrella        = catalogueAdapter{}
 	_ search.EpisodeRenderer = renderer{}
 )

@@ -321,6 +321,15 @@ func TestRowValidation(t *testing.T) {
 		{"negative seeders", `{"torrent_id":2,"title":"x","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"seeders":-1,"observed_at":"2026-11-30T09:00:00Z"}`, "seeders"},
 		{"unknown bool, array and object fields", `{"torrent_id":3,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"freeleech":true,"tags":["a","b"],"extra":{"k":1}}`, ""},
 		{"object as value", `{"torrent_id":2,"title":{"a":1},"published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1}`, "title"},
+		{"tmdb tv", `{"torrent_id":10,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":555,"tmdb_kind":"tv"}`, ""},
+		{"tmdb tv uppercase kind and string id", `{"torrent_id":11,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":"555","tmdb_kind":"TV"}`, ""},
+		{"tmdb movie accepted", `{"torrent_id":12,"title":"x (2020)","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":555,"tmdb_kind":"movie"}`, ""},
+		{"tmdb without kind accepted", `{"torrent_id":13,"title":"x (2020)","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":555}`, ""},
+		{"tmdb_id zero", `{"torrent_id":14,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":0,"tmdb_kind":"tv"}`, "tmdb_id"},
+		{"tmdb_id negative", `{"torrent_id":15,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":-3,"tmdb_kind":"movie"}`, "tmdb_id"},
+		{"tmdb_id non-integer", `{"torrent_id":16,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":"abc","tmdb_kind":"tv"}`, "tmdb_id"},
+		{"tmdb_kind invalid", `{"torrent_id":17,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":555,"tmdb_kind":"anime"}`, "tmdb_kind"},
+		{"tmdb_kind number", `{"torrent_id":18,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":555,"tmdb_kind":1}`, "tmdb_kind"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -408,5 +417,151 @@ func TestExportSince(t *testing.T) {
 	}
 	if _, err := Export(ctx, st, 0, now, &buf); err == nil {
 		t.Error("a zero window was accepted")
+	}
+}
+
+func TestTMDBImportOnlyStoresTVAndResolvesAgainstStoredCatalogue(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+
+	// Populate the stored catalogue: tmdb 555 -> tvdb 200; name "Harbour Lights" -> tvdb 100.
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	series := []store.Series{
+		{TVDBID: 100, TMDBID: 0, Title: "Harbour Lights", SeriesType: "standard", TitlesFold: []string{" harbour lights "}},
+		{TVDBID: 200, TMDBID: 555, Title: "Different Show", SeriesType: "standard", TitlesFold: []string{" different show "}},
+		{TVDBID: 300, TMDBID: 777, Title: "Ambiguous A", SeriesType: "standard", TitlesFold: []string{" ambiguous a "}},
+		{TVDBID: 301, TMDBID: 777, Title: "Ambiguous B", SeriesType: "standard", TitlesFold: []string{" ambiguous b "}},
+	}
+	if _, err := st.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, nil, now, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Seed an existing feed row (6005) missing tmdb_id.
+	feed := model.Release{TorrentID: 6005, RawTitle: "Harbour Lights S01E01 [1080p]", Type: "HD1080p", SizeBytes: 1000, PublishedAt: now,
+		Source: "feed:main", FirstSeenAt: now, LastSeenAt: now, SeenCount: 1}
+	if _, err := st.UpsertFeedItems(ctx, []model.Release{feed}, keysFunc(t, nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	csvData := strings.Join([]string{
+		"torrent_id,title,published_at,type,size_bytes,tvdb_id,tmdb_id,tmdb_kind",
+		"6001,Unrelated Title S01E01 [1080p],2026-11-29T20:00:00Z,HD1080p,1000,,555,tv",
+		"6002,Harbour Lights S01E02 [1080p],2026-11-29T20:01:00Z,HD1080p,1000,999,555,tv",
+		"6003,Unrelated Film (2020),2026-11-29T20:02:00Z,HD1080p,1000,,555,movie",
+		"6004,Unrelated Special (2020),2026-11-29T20:03:00Z,HD1080p,1000,,555,",
+		"6005,Harbour Lights S01E01 [1080p],2026-11-29T20:04:00Z,HD1080p,1000,,555,tv",
+		"6006,Harbour Lights S01E03 [1080p],2026-11-29T20:05:00Z,HD1080p,1000,,777,tv",
+	}, "\n") + "\n"
+	path := filepath.Join(t.TempDir(), "tmdb.csv")
+	if err := os.WriteFile(path, []byte(csvData), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	im := New(st, keysFunc(t, nil), testCats)
+	res, err := im.Import(ctx, path, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.New != 5 || res.Duplicate != 1 || res.Filled != 1 || res.Rejected != 0 {
+		t.Fatalf("first import: %+v", res)
+	}
+
+	// Second identical import changes nothing.
+	res2, err := im.Import(ctx, path, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res2.New != 0 || res2.Duplicate != 6 || res2.Filled != 0 || res2.Rejected != 0 {
+		t.Fatalf("second import: %+v", res2)
+	}
+
+	check := func(id int64, wantTMDB, wantTVDB int64, wantSrc string) {
+		t.Helper()
+		h, err := st.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var gotTMDB, gotTVDB int64
+		if h.Release.TMDBID != nil {
+			gotTMDB = *h.Release.TMDBID
+		}
+		if h.Release.TVDBID != nil {
+			gotTVDB = *h.Release.TVDBID
+		}
+		if gotTMDB != wantTMDB || gotTVDB != wantTVDB || h.Release.TVDBSource != wantSrc {
+			t.Errorf("release %d: got tmdb=%d tvdb=%d (%q), want tmdb=%d tvdb=%d (%q)",
+				id, gotTMDB, gotTVDB, h.Release.TVDBSource, wantTMDB, wantTVDB, wantSrc)
+		}
+	}
+	check(6001, 555, 200, model.TVDBSourceCatalogue) // TMDB match without name match
+	check(6002, 555, 999, model.TVDBSourceImport)    // import TVDB takes precedence over TMDB
+	check(6003, 0, 0, "")                            // movie kind never stores TMDB id or sets TVDB id
+	check(6004, 0, 0, "")                            // empty kind never stores TMDB id or sets TVDB id
+	check(6005, 555, 200, model.TVDBSourceCatalogue) // existing feed row got TMDB filled and resolved
+	check(6006, 777, 100, model.TVDBSourceCatalogue) // ambiguous TMDB fell back to name match
+}
+
+func TestDuplicateTorrentIDInSameBatchKeepsFirstKeys(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	series := []store.Series{
+		{TVDBID: 100, Title: "Example Show", SeriesType: "standard", TitlesFold: []string{" example show "}},
+	}
+	if _, err := st.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, nil, now, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	jsonl := strings.Join([]string{
+		// Both rows omit tvdb_id so both run through matcher.Annotate.
+		`{"torrent_id":7001,"title":"Example Show S01E01 [1080p]","published_at":"2026-11-29T20:00:00Z","type":"HD1080p","size_bytes":1000}`,
+		`{"torrent_id":7001,"title":"Example Show S01E02 [1080p]","published_at":"2026-11-29T20:01:00Z","type":"HD1080p","size_bytes":1000}`,
+		// First row carries tvdb_id (skips matcher); second row omits tvdb_id.
+		`{"torrent_id":7002,"title":"Example Show S02E01 [1080p]","published_at":"2026-11-29T20:02:00Z","type":"HD1080p","size_bytes":1000,"tvdb_id":999}`,
+		`{"torrent_id":7002,"title":"Example Show S02E05 [1080p]","published_at":"2026-11-29T20:03:00Z","type":"HD1080p","size_bytes":1000}`,
+	}, "\n") + "\n"
+	path := filepath.Join(t.TempDir(), "dup.jsonl")
+	if err := os.WriteFile(path, []byte(jsonl), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := New(st, keysFunc(t, nil), testCats).Import(ctx, path, Options{BatchSize: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.New != 2 || res.Duplicate != 2 || res.Rejected != 0 {
+		t.Fatalf("import result: %+v", res)
+	}
+
+	h1, err := st.Get(ctx, 7001)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h1.Release.RawTitle != "Example Show S01E01 [1080p]" ||
+		h1.Keys.Season == nil || *h1.Keys.Season != 1 ||
+		h1.Keys.EpisodeFrom == nil || *h1.Keys.EpisodeFrom != 1 {
+		t.Fatalf("7001 stored title/keys mismatch: title=%q season=%v ep=%v", h1.Release.RawTitle, h1.Keys.Season, h1.Keys.EpisodeFrom)
+	}
+
+	h2, err := st.Get(ctx, 7002)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h2.Release.RawTitle != "Example Show S02E01 [1080p]" ||
+		h2.Keys.Season == nil || *h2.Keys.Season != 2 ||
+		h2.Keys.EpisodeFrom == nil || *h2.Keys.EpisodeFrom != 1 {
+		t.Fatalf("7002 stored title/keys mismatch: title=%q season=%v ep=%v", h2.Release.RawTitle, h2.Keys.Season, h2.Keys.EpisodeFrom)
+	}
+
+	// Search by episode must find S01E01 and not S01E02.
+	s1, ep1, ep2 := 1, 1, 2
+	hits1, err := st.Search(ctx, store.SearchQuery{Tokens: []string{"example", "show"}, Season: &s1, Episode: &ep1})
+	if err != nil || len(hits1) != 1 || hits1[0].Release.TorrentID != 7001 {
+		t.Fatalf("search S01E01 = %d hits, err=%v", len(hits1), err)
+	}
+	hits2, err := st.Search(ctx, store.SearchQuery{Tokens: []string{"example", "show"}, Season: &s1, Episode: &ep2})
+	if err != nil || len(hits2) != 0 {
+		t.Fatalf("search S01E02 = %d hits, err=%v (want 0)", len(hits2), err)
 	}
 }
