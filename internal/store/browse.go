@@ -134,6 +134,13 @@ func (s *Store) Totals(ctx context.Context, serving Filter, newSince time.Time) 
 	return t, nil
 }
 
+// CountUnplaced returns the number of stored releases with no parsed title forms.
+func (s *Store) CountUnplaced(ctx context.Context) (int, error) {
+	var n int
+	err := s.r.QueryRowContext(ctx, `SELECT COUNT(*) FROM releases WHERE forms = 0`).Scan(&n)
+	return n, err
+}
+
 // SeriesReleases is what the store holds for one TVDB series.
 type SeriesReleases struct {
 	Releases int

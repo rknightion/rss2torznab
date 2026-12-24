@@ -79,7 +79,7 @@ A key that is not in the configuration schema, such as a misspelt one, is ignore
 
 ## Titles are served raw
 
-**You see** releases listed as "Not recognised", or the `rss2torznab.normalise.fallback` metric rising.
+**You see** releases listed as "Not recognised", or the `rss2torznab.releases.unplaced` gauge rising.
 
 **Cause** The title has no episode number, air date, year or season-pack marker that the parser can read, or a prefix hides it.
 

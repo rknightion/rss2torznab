@@ -239,23 +239,6 @@ groups:
               stability: development
         stability: development
         brief: "How a torrent download request ended."
-      - id: rss2torznab.normalise.field
-        type:
-          members:
-            - id: resolution
-              value: "resolution"
-              brief: "The resolution."
-              stability: development
-            - id: source
-              value: "source"
-              brief: "The source, such as HDTV."
-              stability: development
-            - id: codec
-              value: "codec"
-              brief: "The video codec."
-              stability: development
-        stability: development
-        brief: "A title field the normaliser filled with a default."
       - id: rss2torznab.release.id
         type: int
         stability: development

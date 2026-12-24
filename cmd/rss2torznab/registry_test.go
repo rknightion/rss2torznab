@@ -27,7 +27,9 @@ import (
 	"github.com/rknightion/rss2torznab/internal/normalise"
 	"github.com/rknightion/rss2torznab/internal/poller"
 	"github.com/rknightion/rss2torznab/internal/ratelimit"
+	"github.com/rknightion/rss2torznab/internal/search"
 	"github.com/rknightion/rss2torznab/internal/store"
+	"github.com/rknightion/rss2torznab/internal/telemetry/semconv"
 	"github.com/rknightion/rss2torznab/internal/testutil"
 	"github.com/rknightion/rss2torznab/internal/tracker"
 )
@@ -202,13 +204,6 @@ func TestInstrumentsMatchTheRegistry(t *testing.T) {
 	clk.WaitForWaiters(t, 1)
 
 	// The counters the service itself records.
-	prof, err := normalise.ProfileFromConfig(config.Site{ReleaseGroup: "EXAMPLEGRP"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	r := renderer{prof, m}
-	r.Render(model.Release{RawTitle: "nothing to place"}, model.Keys{}, 0, "")
-	r.Render(model.Release{RawTitle: "Harbour Lights S01E01"}, model.Keys{}, 0, "")
 	m.Query("caps", "ok")
 	m.Download("ok")
 	m.Rename("renamed")
@@ -234,5 +229,90 @@ func TestInstrumentsMatchTheRegistry(t *testing.T) {
 		if _, ok := want[name]; !ok {
 			t.Errorf("%s is registered but not in the registry", name)
 		}
+	}
+}
+
+func gaugeInt64(t *testing.T, r *sdkmetric.ManualReader, name string) int64 {
+	t.Helper()
+	var rm metricdata.ResourceMetrics
+	if err := r.Collect(context.Background(), &rm); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range rm.ScopeMetrics {
+		for _, m := range s.Metrics {
+			if m.Name == name {
+				g, ok := m.Data.(metricdata.Gauge[int64])
+				if !ok || len(g.DataPoints) != 1 {
+					t.Fatalf("%s: unexpected data %#v", name, m.Data)
+				}
+				return g.DataPoints[0].Value
+			}
+		}
+	}
+	t.Fatalf("%s not collected", name)
+	return 0
+}
+
+func TestUnplacedReleasesGauge(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	otel.SetMeterProvider(sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader)))
+	ctx := context.Background()
+
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "x.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	gate, err := ratelimit.New(ctx, config.MinGap, ratelimit.SystemClock{}, st, "fp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newMetrics(st, gate, nil)
+
+	prof, err := normalise.ProfileFromConfig(config.Site{ReleaseGroup: "EXAMPLEGRP"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys := func(r model.Release) model.Keys { return normalise.Parse(r, prof).Keys() }
+	srch := search.New(st, normalise.Fold, renderer{prof}, nil, search.Options{
+		TypeCategories: map[string]int{"HD1080p": search.CatHD},
+	})
+
+	if got := gaugeInt64(t, reader, semconv.ReleasesUnplacedName); got != 0 {
+		t.Fatalf("empty store unplaced = %d, want 0", got)
+	}
+
+	now := time.Date(2026, 1, 2, 12, 0, 0, 0, time.UTC)
+	if _, err := st.UpsertFeedItems(ctx, []model.Release{{
+		TorrentID: 1, RawTitle: "Harbour Lights S01E01 [1080p]", Type: "HD1080p",
+		PublishedAt: now, FirstSeenAt: now, LastSeenAt: now, Source: "feed:latest",
+	}}, keys); err != nil {
+		t.Fatal(err)
+	}
+	if got := gaugeInt64(t, reader, semconv.ReleasesUnplacedName); got != 0 {
+		t.Fatalf("placed release unplaced = %d, want 0", got)
+	}
+
+	if _, err := st.UpsertFeedItems(ctx, []model.Release{{
+		TorrentID: 2, RawTitle: "Plain Title No Columns", Type: "HD1080p",
+		PublishedAt: now.Add(time.Minute), FirstSeenAt: now, LastSeenAt: now, Source: "feed:latest",
+	}}, keys); err != nil {
+		t.Fatal(err)
+	}
+	if got := gaugeInt64(t, reader, semconv.ReleasesUnplacedName); got != 1 {
+		t.Fatalf("after unplaced release = %d, want 1", got)
+	}
+
+	for _, p := range []search.Params{{T: "search", Q: "Plain"}, {T: "search"}} {
+		res, err := srch.Do(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Total == 0 {
+			t.Fatalf("search %+v returned 0 items", p)
+		}
+	}
+	if got := gaugeInt64(t, reader, semconv.ReleasesUnplacedName); got != 1 {
+		t.Fatalf("after searching unplaced = %d, want 1", got)
 	}
 }
