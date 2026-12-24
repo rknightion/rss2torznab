@@ -126,7 +126,7 @@ type alert struct {
 }
 
 // alerts lists what needs attention, worst first.
-func alerts(gate ratelimit.GateState, feeds []feedView, recentGaps int, now time.Time) []alert {
+func alerts(gate ratelimit.GateState, feeds []feedView, recentGaps int, catFailedAt time.Time, catHasGood bool, qbitFailedAt, now time.Time) []alert {
 	out := []alert{}
 	if gate.AuthFailed {
 		// Every feed fails for the same reason, so this one line says it for all of them.
@@ -140,6 +140,16 @@ func alerts(gate ratelimit.GateState, feeds []feedView, recentGaps int, now time
 				out = append(out, alert{statusWarn, "Feed " + f.Name + ": " + f.Verdict.Note + "."})
 			}
 		}
+	}
+	if !catFailedAt.IsZero() {
+		msg := "Sonarr catalogue refresh failed at " + catFailedAt.UTC().Format("15:04 MST on 2 January") + "."
+		if catHasGood {
+			msg += " The last good catalogue stays in use."
+		}
+		out = append(out, alert{statusWarn, msg})
+	}
+	if !qbitFailedAt.IsZero() {
+		out = append(out, alert{statusWarn, "qBittorrent rename failed at " + qbitFailedAt.UTC().Format("15:04 MST on 2 January") + "."})
 	}
 	switch {
 	case recentGaps == 1:

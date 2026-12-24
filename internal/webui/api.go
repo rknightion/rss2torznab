@@ -55,6 +55,7 @@ type catalogueView struct {
 	On          bool       `json:"on"`
 	Series      int        `json:"series"`
 	RefreshedAt *time.Time `json:"refreshed_at"`
+	FailedAt    *time.Time `json:"failed_at,omitempty"`
 }
 
 type totalsView struct {
@@ -103,16 +104,25 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if gate.BlockedUntil.After(now) {
 		gv.BlockedUntil = when(gate.BlockedUntil)
 	}
+	var catFailedAt time.Time
+	var catHasGood bool
 	cv := catalogueView{On: s.d.Catalogue != nil}
 	if cv.On {
-		cv.Series, cv.RefreshedAt = s.d.Catalogue.Matcher().Len(), when(s.d.Catalogue.RefreshedAt())
+		refreshedAt := s.d.Catalogue.RefreshedAt()
+		catFailedAt = s.d.Catalogue.FailedAt()
+		catHasGood = !refreshedAt.IsZero()
+		cv.Series, cv.RefreshedAt, cv.FailedAt = s.d.Catalogue.Matcher().Len(), when(refreshedAt), when(catFailedAt)
+	}
+	var qbitFailedAt time.Time
+	if s.d.RenameFailedAt != nil {
+		qbitFailedAt = s.d.RenameFailedAt()
 	}
 	writeJSON(w, map[string]any{
 		"now": now.UTC(), "started_at": s.started.UTC(),
 		"version": s.cfg.Version, "commit": s.cfg.Commit, "build_date": s.cfg.BuildDate,
 		"totals": totalsView{t.Releases, t.Served, t.Raw, t.Hidden, t.Gone, t.New, t.Matched},
 		"gaps":   len(gaps), "feeds": feeds, "gate": gv, "catalogue": cv,
-		"alerts": alerts(gate, feeds, recent, now),
+		"alerts": alerts(gate, feeds, recent, catFailedAt, catHasGood, qbitFailedAt, now),
 	})
 }
 
@@ -391,7 +401,11 @@ func (s *Server) handleCatalogue(w http.ResponseWriter, r *http.Request) {
 		out = append(out, seriesView{x.TVDBID, x.Title, x.SeriesType, len(x.TitlesFold), slices.Contains(s.cfg.App.Sonarr.UmbrellaSeries, x.TVDBID), c.Releases, when(c.LatestAt)})
 	}
 	slices.SortFunc(out, func(a, b seriesView) int { return strings.Compare(strings.ToLower(a.Title), strings.ToLower(b.Title)) })
-	writeJSON(w, map[string]any{"on": true, "series": out, "refreshed_at": when(at)})
+	resp := map[string]any{"on": true, "series": out, "refreshed_at": when(at)}
+	if fa := when(s.d.Catalogue.FailedAt()); fa != nil {
+		resp["failed_at"] = fa
+	}
+	writeJSON(w, resp)
 }
 
 type gapView struct {

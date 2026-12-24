@@ -10,10 +10,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"github.com/rknightion/rss2torznab/internal/catalogue"
 	"github.com/rknightion/rss2torznab/internal/config"
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/normalise"
@@ -451,5 +453,224 @@ func TestOnlyWebLinksAreOpened(t *testing.T) {
 		if got := webURL(in); got != want {
 			t.Errorf("webURL(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestIntegrationsOffOutputUnchanged(t *testing.T) {
+	e := setup(t)
+	e.signIn(t)
+
+	_, statusBody := e.do(t, "GET", "/ui/api/status", "")
+	var s struct {
+		Catalogue map[string]any `json:"catalogue"`
+		Alerts    []alert        `json:"alerts"`
+	}
+	if err := json.Unmarshal([]byte(statusBody), &s); err != nil {
+		t.Fatal(err)
+	}
+	if s.Catalogue["on"] != false || s.Catalogue["refreshed_at"] != nil {
+		t.Fatalf("catalogue = %v", s.Catalogue)
+	}
+	if _, hasFailedAt := s.Catalogue["failed_at"]; hasFailedAt {
+		t.Fatalf("status catalogue unexpectedly contains failed_at: %v", s.Catalogue)
+	}
+	if len(s.Alerts) != 0 {
+		t.Fatalf("alerts = %+v, want empty", s.Alerts)
+	}
+
+	_, catBody := e.do(t, "GET", "/ui/api/catalogue", "")
+	var c map[string]any
+	if err := json.Unmarshal([]byte(catBody), &c); err != nil {
+		t.Fatal(err)
+	}
+	if _, hasFailedAt := c["failed_at"]; hasFailedAt || len(c) != 3 {
+		t.Fatalf("catalogue off payload = %s", catBody)
+	}
+}
+
+func TestSonarrAndQBittorrentFailureAlerts(t *testing.T) {
+	cfg, err := config.Parse([]byte(yaml), func(string) (string, bool) { return "", false }, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.DataDir = t.TempDir()
+	prof, err := normalise.ProfileFromConfig(cfg.Site)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const upstreamLeak = "https://secret-sonarr.example.invalid/api/v3/series?apikey=PLACEHOLDERKEY-UPSTREAM"
+	var failSonarr atomic.Bool
+	failSonarr.Store(true)
+	sonarrSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if failSonarr.Load() {
+			http.Error(w, "upstream error at "+upstreamLeak, http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`[{"id":1,"title":"Harbour Lights","tvdbId":1001,"seriesType":"standard"}]`))
+	}))
+	t.Cleanup(sonarrSrv.Close)
+
+	st := searchtest.Open(t)
+	cat := catalogue.New(st, sonarrSrv.URL, "PLACEHOLDERKEY-SONARR")
+	srch := search.New(st, searchtest.Fold, searchtest.Renderer{}, nil, search.Options{TypeCategories: map[string]int{"HD1080p": 5040}})
+	var qbitFailedAt atomic.Int64
+
+	e := &env{store: st}
+	s := New(Config{App: cfg, Profile: prof, Version: "test", Now: func() time.Time { return now },
+		Assets: fstest.MapFS{"index.html": {Data: []byte("<!doctype html>app")}},
+	}, Deps{
+		Store: st, Catalogue: cat, Search: srch, Gate: func() ratelimit.GateState { return e.gate },
+		RenameFailedAt: func() time.Time {
+			if n := qbitFailedAt.Load(); n != 0 {
+				return time.Unix(n, 0).UTC()
+			}
+			return time.Time{}
+		},
+		Torrent: func(http.ResponseWriter, *http.Request, int64) {},
+	})
+	e.Server = httptest.NewServer(s.Handler())
+	t.Cleanup(e.Close)
+	e.signIn(t)
+
+	assertNoLeaks := func(t *testing.T, body string) {
+		t.Helper()
+		for _, secret := range []string{"secret-sonarr", "PLACEHOLDERKEY-UPSTREAM", "PLACEHOLDERKEY-SONARR", "upstream error", sonarrSrv.URL} {
+			if strings.Contains(body, secret) {
+				t.Errorf("response leaked %q: %s", secret, body)
+			}
+		}
+	}
+
+	// 1. Failed refresh with empty catalogue.
+	if err := cat.Refresh(context.Background()); err == nil {
+		t.Fatal("expected initial refresh to fail")
+	}
+	_, statusBody := e.do(t, "GET", "/ui/api/status", "")
+	assertNoLeaks(t, statusBody)
+	var stResp struct {
+		Catalogue struct {
+			On          bool       `json:"on"`
+			Series      int        `json:"series"`
+			RefreshedAt *time.Time `json:"refreshed_at"`
+			FailedAt    *time.Time `json:"failed_at"`
+		} `json:"catalogue"`
+		Alerts []alert `json:"alerts"`
+	}
+	if err := json.Unmarshal([]byte(statusBody), &stResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(stResp.Alerts) != 1 || stResp.Alerts[0].Status != statusWarn || !strings.Contains(stResp.Alerts[0].Text, "Sonarr") || !strings.Contains(stResp.Alerts[0].Text, cat.FailedAt().UTC().Format("15:04 MST on 2 January")) {
+		t.Fatalf("empty failed refresh alerts = %+v", stResp.Alerts)
+	}
+	if stResp.Catalogue.FailedAt == nil || stResp.Catalogue.RefreshedAt != nil || stResp.Catalogue.Series != 0 {
+		t.Fatalf("empty failed refresh catalogue = %+v", stResp.Catalogue)
+	}
+
+	_, catBody := e.do(t, "GET", "/ui/api/catalogue", "")
+	assertNoLeaks(t, catBody)
+	var catResp struct {
+		On          bool         `json:"on"`
+		RefreshedAt *time.Time   `json:"refreshed_at"`
+		FailedAt    *time.Time   `json:"failed_at"`
+		Series      []seriesView `json:"series"`
+	}
+	if err := json.Unmarshal([]byte(catBody), &catResp); err != nil {
+		t.Fatal(err)
+	}
+	if !catResp.On || catResp.RefreshedAt != nil || catResp.FailedAt == nil || len(catResp.Series) != 0 {
+		t.Fatalf("empty failed /ui/api/catalogue = %+v", catResp)
+	}
+
+	// 2. Successful refresh removes Sonarr alert and populates series.
+	failSonarr.Store(false)
+	if err := cat.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	stResp = struct {
+		Catalogue struct {
+			On          bool       `json:"on"`
+			Series      int        `json:"series"`
+			RefreshedAt *time.Time `json:"refreshed_at"`
+			FailedAt    *time.Time `json:"failed_at"`
+		} `json:"catalogue"`
+		Alerts []alert `json:"alerts"`
+	}{}
+	e.get(t, "/ui/api/status", &stResp)
+	if len(stResp.Alerts) != 0 || stResp.Catalogue.FailedAt != nil || stResp.Catalogue.Series != 1 || stResp.Catalogue.RefreshedAt == nil {
+		t.Fatalf("after recovery status = %+v", stResp)
+	}
+
+	// 3. Subsequent failed refresh keeps stored series and raises alert.
+	failSonarr.Store(true)
+	if err := cat.Refresh(context.Background()); err == nil {
+		t.Fatal("expected second refresh to fail")
+	}
+	_, statusBody = e.do(t, "GET", "/ui/api/status", "")
+	assertNoLeaks(t, statusBody)
+	stResp = struct {
+		Catalogue struct {
+			On          bool       `json:"on"`
+			Series      int        `json:"series"`
+			RefreshedAt *time.Time `json:"refreshed_at"`
+			FailedAt    *time.Time `json:"failed_at"`
+		} `json:"catalogue"`
+		Alerts []alert `json:"alerts"`
+	}{}
+	if err := json.Unmarshal([]byte(statusBody), &stResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(stResp.Alerts) != 1 || stResp.Alerts[0].Status != statusWarn || !strings.Contains(stResp.Alerts[0].Text, "last good catalogue stays in use") {
+		t.Fatalf("stored failed refresh alerts = %+v", stResp.Alerts)
+	}
+	_, catBody = e.do(t, "GET", "/ui/api/catalogue", "")
+	assertNoLeaks(t, catBody)
+	catResp = struct {
+		On          bool         `json:"on"`
+		RefreshedAt *time.Time   `json:"refreshed_at"`
+		FailedAt    *time.Time   `json:"failed_at"`
+		Series      []seriesView `json:"series"`
+	}{}
+	if err := json.Unmarshal([]byte(catBody), &catResp); err != nil {
+		t.Fatal(err)
+	}
+	if len(catResp.Series) != 1 || catResp.Series[0].Title != "Harbour Lights" || catResp.FailedAt == nil || catResp.RefreshedAt == nil {
+		t.Fatalf("stored failed /ui/api/catalogue = %+v", catResp)
+	}
+
+	// 4. qBittorrent rename failure alert is raised and cleared.
+	failSonarr.Store(false)
+	if err := cat.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	qbTime := now.Add(-10 * time.Minute)
+	qbitFailedAt.Store(qbTime.Unix())
+	stResp = struct {
+		Catalogue struct {
+			On          bool       `json:"on"`
+			Series      int        `json:"series"`
+			RefreshedAt *time.Time `json:"refreshed_at"`
+			FailedAt    *time.Time `json:"failed_at"`
+		} `json:"catalogue"`
+		Alerts []alert `json:"alerts"`
+	}{}
+	e.get(t, "/ui/api/status", &stResp)
+	if len(stResp.Alerts) != 1 || stResp.Alerts[0].Status != statusWarn || !strings.Contains(stResp.Alerts[0].Text, "qBittorrent") || !strings.Contains(stResp.Alerts[0].Text, qbTime.UTC().Format("15:04 MST on 2 January")) {
+		t.Fatalf("qbit failed alerts = %+v", stResp.Alerts)
+	}
+	qbitFailedAt.Store(0)
+	stResp = struct {
+		Catalogue struct {
+			On          bool       `json:"on"`
+			Series      int        `json:"series"`
+			RefreshedAt *time.Time `json:"refreshed_at"`
+			FailedAt    *time.Time `json:"failed_at"`
+		} `json:"catalogue"`
+		Alerts []alert `json:"alerts"`
+	}{}
+	e.get(t, "/ui/api/status", &stResp)
+	if len(stResp.Alerts) != 0 {
+		t.Fatalf("qbit recovered alerts = %+v, want empty", stResp.Alerts)
 	}
 }

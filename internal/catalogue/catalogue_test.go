@@ -534,3 +534,74 @@ func TestAnnotate(t *testing.T) {
 		t.Error("nil matcher set an id")
 	}
 }
+
+func TestFailedRefreshRecordsFailedAtAndSuccessClearsIt(t *testing.T) {
+	ctx := context.Background()
+	var mode atomic.Int32
+	srv := sonarr(t, fixture(t), &mode)
+	st := openStore(t)
+
+	var nilCat *Catalogue
+	if !nilCat.FailedAt().IsZero() {
+		t.Fatal("nil catalogue reported FailedAt")
+	}
+
+	c := New(st, srv.URL, testKey)
+	t0 := time.Date(2026, 11, 30, 10, 15, 0, 0, time.UTC)
+	now := t0
+	c.now = func() time.Time { return now }
+
+	if !c.FailedAt().IsZero() {
+		t.Fatalf("initial FailedAt = %v, want zero", c.FailedAt())
+	}
+
+	// Cancelled context must not record a failure.
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	_ = c.Refresh(cctx)
+	if !c.FailedAt().IsZero() {
+		t.Fatalf("cancelled refresh set FailedAt = %v", c.FailedAt())
+	}
+
+	// Failed refresh with empty catalogue sets FailedAt.
+	mode.Store(1)
+	if err := c.Refresh(ctx); err == nil {
+		t.Fatal("expected refresh failure")
+	}
+	if !c.FailedAt().Equal(t0) {
+		t.Fatalf("FailedAt = %v, want %v", c.FailedAt(), t0)
+	}
+	if !c.RefreshedAt().IsZero() {
+		t.Fatalf("RefreshedAt = %v, want zero", c.RefreshedAt())
+	}
+
+	// Next successful refresh clears FailedAt and sets RefreshedAt.
+	now = t0.Add(time.Minute)
+	mode.Store(0)
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if !c.FailedAt().IsZero() {
+		t.Fatalf("FailedAt after success = %v, want zero", c.FailedAt())
+	}
+	if !c.RefreshedAt().Equal(now) {
+		t.Fatalf("RefreshedAt = %v, want %v", c.RefreshedAt(), now)
+	}
+
+	// Later failure records new FailedAt while keeping last good RefreshedAt and Matcher.
+	goodAt := c.RefreshedAt()
+	now = t0.Add(2 * time.Minute)
+	mode.Store(2)
+	if err := c.Refresh(ctx); err == nil {
+		t.Fatal("expected refresh failure on bad json")
+	}
+	if !c.FailedAt().Equal(now) {
+		t.Fatalf("FailedAt = %v, want %v", c.FailedAt(), now)
+	}
+	if !c.RefreshedAt().Equal(goodAt) {
+		t.Fatalf("RefreshedAt moved to %v, want %v", c.RefreshedAt(), goodAt)
+	}
+	if _, ok := c.Matcher().Match(keysFor("Harbour Lights", "")); !ok {
+		t.Fatal("matcher lost stored catalogue after failed refresh")
+	}
+}

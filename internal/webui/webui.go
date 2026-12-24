@@ -42,10 +42,11 @@ type Config struct {
 
 // Deps are the interface's collaborators.
 type Deps struct {
-	Store     *store.Store
-	Catalogue *catalogue.Catalogue // nil when Sonarr is off
-	Search    torznab.Searcher
-	Gate      func() ratelimit.GateState
+	Store          *store.Store
+	Catalogue      *catalogue.Catalogue // nil when Sonarr is off
+	Search         torznab.Searcher
+	Gate           func() ratelimit.GateState
+	RenameFailedAt func() time.Time // nil when qBittorrent is off
 	// Torrent serves one torrent through the download proxy.
 	Torrent func(w http.ResponseWriter, r *http.Request, id int64)
 }

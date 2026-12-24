@@ -59,6 +59,7 @@ type fakeQB struct {
 	lateBy            time.Duration  // how long a file rename takes to show
 	refuse            map[string]int // renameFile calls to answer 409, by new path
 	down              int            // renameFile calls to answer 500
+	infoDown          int            // torrents/info calls to answer 500
 	password          string         // when set, a session is needed
 	expire            bool           // drop the session at the next call
 	session           string
@@ -72,6 +73,11 @@ func (f *fakeQB) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v2/")
 	if f.down > 0 && path == "torrents/renameFile" {
 		f.down--
+		w.WriteHeader(500)
+		return
+	}
+	if f.infoDown > 0 && path == "torrents/info" {
+		f.infoDown--
 		w.WriteHeader(500)
 		return
 	}
@@ -435,5 +441,86 @@ func TestNothingToDoStartsNoWatch(t *testing.T) {
 	defer r.mu.Unlock()
 	if len(r.active) != 0 {
 		t.Fatal("a watch was started")
+	}
+}
+
+func TestRenamerFailedAt(t *testing.T) {
+	var nilRenamer *Renamer
+	if !nilRenamer.FailedAt().IsZero() {
+		t.Fatal("nil renamer reported FailedAt")
+	}
+
+	f := newQB()
+	r := newRig(t, f, "", false)
+	clock := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	r.now = func() time.Time { return clock }
+
+	if !r.FailedAt().IsZero() {
+		t.Fatalf("initial FailedAt = %v, want zero", r.FailedAt())
+	}
+
+	// Absent with no qBittorrent error does not raise an alert.
+	f.set(func() { f.present = false })
+	r.Watch(job())
+	r.wait(t, "absent")
+	if !r.FailedAt().IsZero() {
+		t.Fatalf("absent without error set FailedAt = %v", r.FailedAt())
+	}
+
+	// Absent after an earlier transient error that later cleared cleanly does not raise an alert.
+	f.set(func() { f.infoDown = 1 })
+	r.Watch(job())
+	r.wait(t, "absent")
+	if !r.FailedAt().IsZero() {
+		t.Fatalf("absent after transient error set FailedAt = %v", r.FailedAt())
+	}
+
+	// Absent because qBittorrent could not be read raises an alert.
+	clock = clock.Add(time.Minute)
+	f.set(func() { f.infoDown = 1000 })
+	r.Watch(job())
+	r.wait(t, "absent")
+	if !r.FailedAt().Equal(clock) {
+		t.Fatalf("absent with read error FailedAt = %v, want %v", r.FailedAt(), clock)
+	}
+
+	// Absent with no error does not clear an existing alert.
+	f.set(func() { f.infoDown = 0; f.present = false })
+	r.Watch(job())
+	r.wait(t, "absent")
+	if !r.FailedAt().Equal(clock) {
+		t.Fatalf("absent without error cleared FailedAt to %v", r.FailedAt())
+	}
+
+	// A later renamed watch clears the alert.
+	f.set(func() { f.present = true })
+	r.Watch(job())
+	r.wait(t, "renamed")
+	if !r.FailedAt().IsZero() {
+		t.Fatalf("renamed did not clear FailedAt: %v", r.FailedAt())
+	}
+
+	// A failed watch raises the alert, and a later unchanged watch clears it.
+	clock = clock.Add(time.Minute)
+	f.set(func() {
+		f.name = "Programme"
+		f.files = []string{"a.mkv"}
+		f.refuse = map[string]int{"r2t-7/" + title + ".mkv": 99}
+	})
+	r.Watch(job())
+	r.wait(t, "failed")
+	if !r.FailedAt().Equal(clock) {
+		t.Fatalf("failed FailedAt = %v, want %v", r.FailedAt(), clock)
+	}
+
+	f.set(func() {
+		f.refuse = map[string]int{}
+		f.name = title
+		f.files = []string{"r2t-7/" + title + ".mkv"}
+	})
+	r.Watch(job())
+	r.wait(t, "unchanged")
+	if !r.FailedAt().IsZero() {
+		t.Fatalf("unchanged did not clear FailedAt: %v", r.FailedAt())
 	}
 }

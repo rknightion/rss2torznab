@@ -188,6 +188,7 @@ type Catalogue struct {
 	now       func() time.Time
 	matcher   atomic.Pointer[Matcher]
 	at        atomic.Int64 // unix seconds of the last good refresh, 0 when none
+	failedAt  atomic.Int64 // unix seconds of the failed refresh if the last Refresh failed, 0 otherwise
 	collector *telemetry.Collector
 	// umbrella holds the TVDB ids of the umbrella series, set by WithUmbrella.
 	umbrella []int64
@@ -207,6 +208,17 @@ func (c *Catalogue) Matcher() *Matcher { return c.matcher.Load() }
 // RefreshedAt is the time of the last good refresh or Load, or the zero time.
 func (c *Catalogue) RefreshedAt() time.Time {
 	if n := c.at.Load(); n != 0 {
+		return time.Unix(n, 0).UTC()
+	}
+	return time.Time{}
+}
+
+// FailedAt is the time of the failed refresh if the most recent Refresh failed, or the zero time.
+func (c *Catalogue) FailedAt() time.Time {
+	if c == nil {
+		return time.Time{}
+	}
+	if n := c.failedAt.Load(); n != 0 {
 		return time.Unix(n, 0).UTC()
 	}
 	return time.Time{}
@@ -324,7 +336,11 @@ func (c *Catalogue) Refresh(ctx context.Context) error {
 	start := c.now()
 	err := c.refresh(ctx)
 	// A refresh that shutdown cut short is not a collection.
-	if err == nil || ctx.Err() == nil {
+	if err == nil {
+		c.failedAt.Store(0)
+		c.collector.Done(ctx, c.now().Sub(start), "")
+	} else if ctx.Err() == nil {
+		c.failedAt.Store(c.now().UTC().Unix())
 		c.collector.Done(ctx, c.now().Sub(start), errorType(err))
 	}
 	if err != nil {
