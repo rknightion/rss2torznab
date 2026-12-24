@@ -25,10 +25,9 @@ export function freshness(at: number | undefined, refreshing: boolean): string {
   return at ? `checked ${clock(at)}` : ""
 }
 
-/** Search box with the "/" shortcut. It reports a value once typing pauses. */
+/** Search box. It reports a value once typing pauses. */
 export function SearchField({ value, onSearch, label }: { value: string; onSearch: (v: string) => void; label: string }) {
   const [text, setText] = React.useState(value)
-  const ref = React.useRef<HTMLDivElement>(null)
   const latest = React.useRef(onSearch)
   React.useEffect(() => {
     latest.current = onSearch
@@ -39,25 +38,15 @@ export function SearchField({ value, onSearch, label }: { value: string; onSearc
     const id = setTimeout(() => latest.current(text), 250)
     return () => clearTimeout(id)
   }, [text, value])
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement
-      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || t.closest("input, select, textarea")) return
-      e.preventDefault()
-      ref.current?.querySelector("input")?.focus()
-    }
-    window.addEventListener("keydown", onKey)
-    return () => window.removeEventListener("keydown", onKey)
-  }, [])
   return (
-    <div ref={ref} className="relative w-64">
+    <div className="relative w-64">
       <MagnifyingGlassIcon aria-hidden className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-ink-faint" />
       <Input
         type="search"
         aria-label={label}
         maxLength={200}
         className="pl-7 font-mono text-xs"
-        placeholder={`${label}…  /`}
+        placeholder={`${label}…`}
         value={text}
         onChange={(e) => setText(e.target.value)}
       />

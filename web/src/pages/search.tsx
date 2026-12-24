@@ -26,6 +26,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
   query.set("offset", String((page - 1) * 100))
   const res = useApi<Results>(ran ? `search?${query}` : null)
   const d = res.data
+  const liveSummary = !ran || res.error || !d ? "" : d.items.length === 0 ? "No items match this search." : plural(d.total, "item")
 
   const submit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -39,6 +40,9 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
 
   return (
     <div className="flex h-full flex-col">
+      <span role="status" className="sr-only">
+        {liveSummary}
+      </span>
       {/* Remounted when the address changes, so Back restores what was typed. */}
       <form key={params.toString()} onSubmit={submit} className="flex flex-wrap items-end gap-3 border-b border-border bg-surface px-6 py-3">
         <div className="flex flex-col gap-2">
