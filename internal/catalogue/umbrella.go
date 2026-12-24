@@ -110,21 +110,6 @@ func matchEpisode(words []string, date model.Date, eps []umbrellaEp) (store.Umbr
 	return eps[best].ep, bestN, true
 }
 
-// MatchEpisode finds the umbrella episode a release belongs to. nameFold is the release's folded
-// name and date its air date, or the UTC date it was published when it has none. The release
-// matches an episode when its date is from one day before to two days after the episode's air
-// date, it has at least two significant name words, and at least two thirds of them are words of
-// the episode's full title. Among several matches the one with the most matched words wins; a tie
-// is no match.
-func MatchEpisode(nameFold string, date model.Date, eps []store.UmbrellaEpisode) (store.UmbrellaEpisode, bool) {
-	ue := make([]umbrellaEp, len(eps))
-	for i, e := range eps {
-		ue[i] = newUmbrellaEp(e)
-	}
-	e, _, ok := matchEpisode(significant(nameFold), date, ue)
-	return e, ok
-}
-
 // NewUmbrellaMatcher is NewMatcher that also indexes the episodes of the umbrella series. An id in
 // umbrella that is not in series is ignored, and so are episodes of series not in umbrella.
 func NewUmbrellaMatcher(series []store.Series, umbrella []int64, episodes []store.UmbrellaEpisode) *Matcher {
@@ -325,10 +310,12 @@ func (m *Matcher) matchStrand(h store.Hit, id int64, rest string) (store.Umbrell
 }
 
 // MatchUmbrella finds the umbrella episodes a stored release is. A release named after an umbrella
-// series is matched to that series alone (see matchStrand); any other is matched by its name (see
-// MatchEpisode). Two strands can list the same programme, so each series with the best match gives
-// one episode. A release that carries another series' TVDB id, or that is an exact catalogue match for
-// a series that is not an umbrella series, is never an umbrella episode.
+// series is matched to that series alone (see matchStrand); any other is matched by its name and
+// date (from one day before to two days after the episode's air date, with at least two
+// significant words and at least two thirds of them in the episode's full title; most matched
+// words wins and a tie is no match). Two strands can list the same programme, so each series with
+// the best match gives one episode. A release that carries another series' TVDB id, or that is an
+// exact catalogue match for a series that is not an umbrella series, is never an umbrella episode.
 func (m *Matcher) MatchUmbrella(h store.Hit) []store.UmbrellaEpisode {
 	if m == nil || len(m.umbByDay) == 0 {
 		return nil

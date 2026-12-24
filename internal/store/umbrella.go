@@ -53,8 +53,9 @@ func (s *Store) UmbrellaEpisodes(ctx context.Context) ([]UmbrellaEpisode, error)
 	return out, rows.Err()
 }
 
-// ReplaceCatalogueUmbrellaAndTVDB is ReplaceCatalogueAndTVDB that also swaps the whole set of umbrella
-// episodes, all in one transaction: a failure leaves the old catalogue, episodes and ids.
+// ReplaceCatalogueUmbrellaAndTVDB swaps the whole catalogue, all umbrella episodes, and the
+// catalogue-sourced TVDB id of every release in one transaction: a failure leaves the old
+// catalogue, episodes and ids.
 func (s *Store) ReplaceCatalogueUmbrellaAndTVDB(ctx context.Context, series []Series, episodes []UmbrellaEpisode, at time.Time, matches map[int64]int64) error {
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {

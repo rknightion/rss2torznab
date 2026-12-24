@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -195,7 +196,7 @@ func TestCatalogueTVDBNeverOverwritesImport(t *testing.T) {
 	b.TVDBID = &tv
 	_, _ = s.UpsertFeedItems(ctx, []model.Release{a}, keysFromTitle)
 	_, _ = s.UpsertImported(ctx, []model.Release{b}, keysFromTitle)
-	if err := s.SetCatalogueTVDB(ctx, map[int64]int64{1: 99, 2: 98}); err != nil {
+	if err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, nil, nil, t0, map[int64]int64{1: 99, 2: 98}); err != nil {
 		t.Fatal(err)
 	}
 	ha, _ := s.Get(ctx, 1)
@@ -209,25 +210,32 @@ func TestCatalogueTVDBNeverOverwritesImport(t *testing.T) {
 	}
 }
 
-func TestReplaceCatalogueAndTVDBIsAtomic(t *testing.T) {
+func TestReplaceCatalogueUmbrellaAndTVDBIsAtomic(t *testing.T) {
 	s, _ := open(t)
 	ctx := context.Background()
 	_, _ = s.UpsertFeedItems(ctx, []model.Release{rel(1, "A S01E01")}, keysFromTitle)
+	d, _ := model.ParseDate("2026-11-28")
 	oldSeries := []Series{{TVDBID: 5, Title: "Old", SeriesType: "standard", TitlesFold: []string{" old "}}}
-	if err := s.ReplaceCatalogueAndTVDB(ctx, oldSeries, t0, map[int64]int64{1: 5}); err != nil {
+	oldEps := []UmbrellaEpisode{{TVDBID: 5, Season: 2026, Episode: 62, AirDate: d, Title: "Old Ep"}}
+	if err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, oldSeries, oldEps, t0, map[int64]int64{1: 5}); err != nil {
 		t.Fatal(err)
 	}
-	// Make the id update fail after the catalogue statements have run.
+	// Make the id update fail after the catalogue and umbrella statements have run.
 	if _, err := s.w.ExecContext(ctx, `CREATE TRIGGER fail_tvdb BEFORE UPDATE OF tvdb_id ON releases BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
 		t.Fatal(err)
 	}
 	newSeries := []Series{{TVDBID: 6, Title: "New", SeriesType: "standard", TitlesFold: []string{" new "}}}
-	if err := s.ReplaceCatalogueAndTVDB(ctx, newSeries, t0.Add(time.Hour), map[int64]int64{1: 6}); err == nil {
+	newEps := []UmbrellaEpisode{{TVDBID: 6, Season: 2026, Episode: 1, AirDate: d, Title: "New Ep"}}
+	if err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, newSeries, newEps, t0.Add(time.Hour), map[int64]int64{1: 6}); err == nil {
 		t.Fatal("expected failure")
 	}
 	got, at, err := s.Catalogue(ctx)
 	if err != nil || len(got) != 1 || got[0].TVDBID != 5 || !at.Equal(t0) {
 		t.Fatalf("catalogue changed: %+v %v %v", got, at, err)
+	}
+	eps, err := s.UmbrellaEpisodes(ctx)
+	if err != nil || !slices.Equal(eps, oldEps) {
+		t.Fatalf("umbrella episodes changed: %+v %v", eps, err)
 	}
 	h, _ := s.Get(ctx, 1)
 	if h.Release.TVDBID == nil || *h.Release.TVDBID != 5 {

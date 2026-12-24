@@ -29,20 +29,11 @@ func uep(tvdb int64, season, episode int, air, title string) store.UmbrellaEpiso
 	return store.UmbrellaEpisode{TVDBID: tvdb, Season: season, Episode: episode, AirDate: d, Title: title}
 }
 
-func day(t *testing.T, s string) model.Date {
-	t.Helper()
-	d, err := model.ParseDate(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return d
-}
-
 // The golden cases for umbrella matching. The rules: the release's date is within one day before
 // and two days after the air date; its significant name words (stop words and non-numeric words of
 // under three letters dropped) number at least two; at least two thirds of them are words of the
 // episode's full title; the best share wins and a tie gives no match.
-func TestMatchEpisode(t *testing.T) {
+func TestMatchUmbrella(t *testing.T) {
 	ch5 := []store.UmbrellaEpisode{
 		uep(ch5Docs, 2026, 61, "2026-11-27", "Inside the Night Ferry"),
 		uep(ch5Docs, 2026, 62, "2026-11-28", "Raising the Royals: The Nannies Who Changed the Monarchy"),
@@ -84,8 +75,10 @@ func TestMatchEpisode(t *testing.T) {
 		{"the highest share wins", "Lighthouse Keepers of Cornwall", "2026-11-20", best, 13},
 		{"no episodes", "The Nannies Who Shaped the Monarchy", "2026-11-28", nil, 0},
 	}
+	series := umbrellaSeries()
 	for _, tt := range tests {
-		got, ok := MatchEpisode(normalise.Fold(tt.release), day(t, tt.date), tt.eps)
+		m := NewUmbrellaMatcher(series, []int64{ch5Docs, ch4Docs}, tt.eps)
+		got, ok := one(m.MatchUmbrella(hitOf(tt.release, tt.date, time.Time{}, nil)))
 		switch {
 		case tt.want == 0 && ok:
 			t.Errorf("%s: matched E%d, want no match", tt.name, got.Episode)

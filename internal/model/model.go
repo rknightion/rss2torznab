@@ -35,7 +35,6 @@ type Snapshot struct {
 
 // TVDB id sources.
 const (
-	TVDBSourceNone      = ""
 	TVDBSourceCatalogue = "catalogue"
 	TVDBSourceImport    = "import"
 )
