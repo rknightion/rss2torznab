@@ -35,13 +35,18 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - run: |
-          just fmt-check </dev/null
-          just tidy-check </dev/null
-          just semconv-check </dev/null
-          just test </dev/null
-          just web-check </dev/null
-          just build </dev/null
+      - name: fmt-check
+        run: just fmt-check </dev/null
+      - name: tidy-check
+        run: just tidy-check </dev/null
+      - name: web-check
+        run: just web-check </dev/null
+      - name: semconv-check
+        run: just semconv-check </dev/null
+      - name: test
+        run: just test </dev/null
+      - name: build
+        run: just build </dev/null
 
   lint:
     name: golangci-lint
