@@ -310,12 +310,91 @@ func (s *Store) SetInfohash(ctx context.Context, id int64, h string) error {
 	return err
 }
 
-func setCatalogueTVDBTx(ctx context.Context, tx *sql.Tx, matches map[int64]int64) error {
-	if _, err := tx.ExecContext(ctx, `UPDATE releases SET tvdb_id = NULL, tvdb_source = '' WHERE tvdb_source = 'catalogue'`); err != nil {
+type tvdbUpdate struct {
+	id   int64
+	tvdb int64
+}
+
+func setCatalogueTVDBTx(ctx context.Context, tx *sql.Tx, match func(nameFold, country string) (int64, bool)) (int, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT torrent_id, tvdb_id, tvdb_source, name_fold, country FROM releases WHERE tvdb_source != ?`, model.TVDBSourceImport)
+	if err != nil {
+		return 0, err
+	}
+	var (
+		matched int
+		toSet   []tvdbUpdate
+		toClear []int64
+	)
+	for rows.Next() {
+		var (
+			id        int64
+			curTVDB   sql.NullInt64
+			curSource string
+			nameFold  string
+			country   string
+		)
+		if err := rows.Scan(&id, &curTVDB, &curSource, &nameFold, &country); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		var wantID int64
+		var ok bool
+		if match != nil {
+			wantID, ok = match(nameFold, country)
+		}
+		if ok {
+			matched++
+			if !curTVDB.Valid || curTVDB.Int64 != wantID || curSource != model.TVDBSourceCatalogue {
+				toSet = append(toSet, tvdbUpdate{id: id, tvdb: wantID})
+			}
+			continue
+		}
+		if curSource == model.TVDBSourceCatalogue || curTVDB.Valid {
+			toClear = append(toClear, id)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, err
+	}
+	if err := rows.Close(); err != nil {
+		return 0, err
+	}
+	if len(toClear) > 0 {
+		if err := clearTVDBTx(ctx, tx, toClear); err != nil {
+			return 0, err
+		}
+	}
+	if len(toSet) > 0 {
+		if err := applyTVDBTx(ctx, tx, toSet); err != nil {
+			return 0, err
+		}
+	}
+	return matched, nil
+}
+
+func clearTVDBTx(ctx context.Context, tx *sql.Tx, ids []int64) error {
+	stmt, err := tx.PrepareContext(ctx, `UPDATE releases SET tvdb_id = NULL, tvdb_source = '' WHERE torrent_id = ? AND tvdb_source != ?`)
+	if err != nil {
 		return err
 	}
-	for id, tvdb := range matches {
-		if _, err := tx.ExecContext(ctx, `UPDATE releases SET tvdb_id = ?, tvdb_source = 'catalogue' WHERE torrent_id = ? AND tvdb_source != 'import'`, tvdb, id); err != nil {
+	defer func() { _ = stmt.Close() }()
+	for _, id := range ids {
+		if _, err := stmt.ExecContext(ctx, id, model.TVDBSourceImport); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyTVDBTx(ctx context.Context, tx *sql.Tx, updates []tvdbUpdate) error {
+	stmt, err := tx.PrepareContext(ctx, `UPDATE releases SET tvdb_id = ?, tvdb_source = ? WHERE torrent_id = ? AND tvdb_source != ?`)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = stmt.Close() }()
+	for _, u := range updates {
+		if _, err := stmt.ExecContext(ctx, u.tvdb, model.TVDBSourceCatalogue, u.id, model.TVDBSourceImport); err != nil {
 			return err
 		}
 	}

@@ -54,24 +54,29 @@ func (s *Store) UmbrellaEpisodes(ctx context.Context) ([]UmbrellaEpisode, error)
 }
 
 // ReplaceCatalogueUmbrellaAndTVDB swaps the whole catalogue, all umbrella episodes, and the
-// catalogue-sourced TVDB id of every release in one transaction: a failure leaves the old
-// catalogue, episodes and ids.
-func (s *Store) ReplaceCatalogueUmbrellaAndTVDB(ctx context.Context, series []Series, episodes []UmbrellaEpisode, at time.Time, matches map[int64]int64) error {
+// changed catalogue-sourced TVDB ids of stored releases in one transaction: a failure leaves the
+// old catalogue, episodes and ids. Matching runs inside the write transaction over only the
+// release columns it needs, returning the count of matched releases.
+func (s *Store) ReplaceCatalogueUmbrellaAndTVDB(ctx context.Context, series []Series, episodes []UmbrellaEpisode, at time.Time, match func(nameFold, country string) (int64, bool)) (int, error) {
 	tx, err := s.w.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := replaceCatalogueTx(ctx, tx, series, at); err != nil {
-		return err
+		return 0, err
 	}
 	if err := replaceUmbrellaTx(ctx, tx, episodes); err != nil {
-		return err
+		return 0, err
 	}
-	if err := setCatalogueTVDBTx(ctx, tx, matches); err != nil {
-		return err
+	matched, err := setCatalogueTVDBTx(ctx, tx, match)
+	if err != nil {
+		return 0, err
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return matched, nil
 }
 
 func replaceUmbrellaTx(ctx context.Context, tx *sql.Tx, episodes []UmbrellaEpisode) error {

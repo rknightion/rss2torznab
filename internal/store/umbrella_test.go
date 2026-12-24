@@ -58,7 +58,7 @@ func TestUmbrellaEpisodesReplaceWithCatalogueAtomically(t *testing.T) {
 	d, _ := model.ParseDate("2026-11-28")
 	series := []Series{{TVDBID: 5, Title: "Old", SeriesType: "standard", TitlesFold: []string{" old "}}}
 	old := []UmbrellaEpisode{{TVDBID: 5, Season: 2026, Episode: 62, SceneSeason: 12, SceneEpisode: 3, AirDate: d, Title: "First"}, {TVDBID: 5, Season: 2026, Episode: 63, AirDate: d, Title: "Second"}}
-	if err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, old, t0, nil); err != nil {
+	if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, old, t0, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.UmbrellaEpisodes(ctx)
@@ -72,7 +72,7 @@ func TestUmbrellaEpisodesReplaceWithCatalogueAtomically(t *testing.T) {
 	if _, err := s.w.ExecContext(ctx, `CREATE TRIGGER fail_tvdb BEFORE UPDATE OF tvdb_id ON releases BEGIN SELECT RAISE(ABORT, 'injected'); END`); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, old[:1], t0.Add(time.Hour), map[int64]int64{1: 5}); err == nil {
+	if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, old[:1], t0.Add(time.Hour), func(string, string) (int64, bool) { return 5, true }); err == nil {
 		t.Fatal("expected failure")
 	}
 	if got, _ := s.UmbrellaEpisodes(ctx); !slices.Equal(got, old) {
