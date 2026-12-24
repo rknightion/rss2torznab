@@ -1,7 +1,9 @@
+import * as React from "react"
+
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useApi, type CatalogueData } from "@/lib/api"
 import { absolute, count, plural, relative } from "@/lib/format"
-import { link, withParams } from "@/lib/route"
+import { clampedPageLink, link, parsePage, withParams } from "@/lib/route"
 import { navigate } from "@/lib/use-route"
 import { Cell, DataTable, Failed, FilterRow, freshness, IdLink, Loading, Message, Pager, Row, SearchField, TimeCell } from "@/parts/parts"
 
@@ -12,16 +14,20 @@ export function CataloguePage({ params, now }: { params: URLSearchParams; now: n
   const d = res.data
   const q = (params.get("q") ?? "").toLowerCase()
   const state = params.get("state") ?? ""
-  const page = Math.max(1, Number(params.get("page")) || 1)
+  const page = parsePage(params.get("page"))
   const series =
     d && d.on
       ? d.series.filter(
           (s) => (!q || s.title.toLowerCase().includes(q) || String(s.tvdb_id) === q) && (state === "" || (state === "with") === s.releases > 0)
         )
       : []
+  const redirect = clampedPageLink("catalogue", params, d?.on ? { total: series.length, pageSize: PAGE } : undefined)
+  React.useEffect(() => {
+    if (redirect) navigate(redirect, true)
+  }, [redirect])
   const set = (changes: Record<string, string>, replace = false) => navigate(withParams("catalogue", params, changes), replace)
   const liveSummary =
-    !d || !d.on
+    !d || !d.on || redirect
       ? ""
       : series.length === 0
         ? d.series.length
@@ -52,7 +58,9 @@ export function CataloguePage({ params, now }: { params: URLSearchParams; now: n
             </TabsList>
           </FilterRow>
           <TabsContent value={state} className="flex min-h-0 flex-col">
-            {series.length ? (
+            {redirect ? (
+              <Loading />
+            ) : series.length ? (
               <DataTable
                 fill
                 columns={[
@@ -83,7 +91,7 @@ export function CataloguePage({ params, now }: { params: URLSearchParams; now: n
             ) : (
               <Message>{d.series.length ? "No series match your filters." : "The catalogue is empty. It is read from Sonarr a minute after the server starts."}</Message>
             )}
-            <Pager page={page} pageSize={PAGE} total={series.length} href={(p) => withParams("catalogue", params, { page: p })} />
+            {!redirect ? <Pager page={page} pageSize={PAGE} total={series.length} href={(p) => withParams("catalogue", params, { page: p })} /> : null}
           </TabsContent>
         </Tabs>
       )}

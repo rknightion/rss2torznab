@@ -17,7 +17,7 @@ export function OverviewPage({ status, now }: { status: Loaded<Status>; now: num
       <StatStrip
         stats={[
           { label: "Stored releases", value: count(t.releases), note: `${count(t.served)} served`, href: link("releases") },
-          { label: "New in 24 hours", value: count(t.new_24h), note: "first seen", href: link("releases") },
+          { label: "New in 24 hours", value: count(t.new_24h), note: "first seen" },
           { label: "Not recognised", value: count(t.raw), note: "served as raw titles", href: link("releases", { state: "raw" }) },
           { label: "Possible gaps", value: count(s.gaps), note: "recorded so far", href: link("activity") },
         ]}

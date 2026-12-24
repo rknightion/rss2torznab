@@ -6,9 +6,16 @@ import { Label } from "@/components/ui/label"
 import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useApi, type SearchPage as Results } from "@/lib/api"
 import { absolute, bytes, plural, relative } from "@/lib/format"
-import { link, withParams } from "@/lib/route"
+import { clampedPageLink, link, parsePage, withParams } from "@/lib/route"
 import { navigate } from "@/lib/use-route"
 import { Cell, DataTable, freshness, IdLink, Loading, Message, Pager, Row, TimeCell } from "@/parts/parts"
+
+const CATEGORIES = [
+  ["", "Any"],
+  ["5030", "TV/SD (5030)"],
+  ["5040", "TV/HD (5040)"],
+  ["5045", "TV/UHD (5045)"],
+] as const
 
 const FIELDS = [
   { name: "q", label: "Query", width: "w-64", hint: "programme name" },
@@ -20,13 +27,23 @@ const FIELDS = [
 /** Runs the query a Torznab client would, against the same code, and shows what it would be given. */
 export function SearchPage({ params, now }: { params: URLSearchParams; now: number }) {
   const ran = params.has("t")
-  const page = Math.max(1, Number(params.get("page")) || 1)
+  const page = parsePage(params.get("page"))
+  const cat = params.get("cat") ?? ""
   const query = new URLSearchParams(params)
   query.delete("page")
   query.set("offset", String((page - 1) * 100))
   const res = useApi<Results>(ran ? `search?${query}` : null)
   const d = res.data
-  const liveSummary = !ran || res.error || !d ? "" : d.items.length === 0 ? "No items match this search." : plural(d.total, "item")
+  const redirect = clampedPageLink(
+    "search",
+    params,
+    ran && d && !res.stale && !res.error ? { total: d.total, pageSize: d.page_size } : undefined
+  )
+  React.useEffect(() => {
+    if (redirect) navigate(redirect, true)
+  }, [redirect])
+  const waitingForValidPage = Boolean(redirect || (ran && d && d.items.length === 0 && (res.stale || d.total > 0)))
+  const liveSummary = !ran || res.error || !d || waitingForValidPage ? "" : d.items.length === 0 ? "No items match this search." : plural(d.total, "item")
 
   const submit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault()
@@ -58,8 +75,19 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
             <Input id={`search-${f.name}`} name={f.name} className="font-mono text-xs" placeholder={f.hint} defaultValue={params.get(f.name) ?? ""} />
           </div>
         ))}
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="search-cat">Category</Label>
+          <NativeSelect id="search-cat" name="cat" className="w-36" defaultValue={cat}>
+            {CATEGORIES.map(([value, label]) => (
+              <NativeSelectOption key={value} value={value}>
+                {label}
+              </NativeSelectOption>
+            ))}
+            {cat && !CATEGORIES.some(([v]) => v === cat) ? <NativeSelectOption value={cat}>{cat}</NativeSelectOption> : null}
+          </NativeSelect>
+        </div>
         <Button type="submit">Run search</Button>
-        {d && ran ? (
+        {d && ran && !waitingForValidPage ? (
           <span className="ml-auto self-center font-mono text-xs text-ink-muted tabular-nums">
             {plural(d.total, "item")} · {freshness(res.at, res.refreshing)}
           </span>
@@ -71,7 +99,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
         <div role="alert" className="flex flex-1">
           <Message>{res.error}</Message>
         </div>
-      ) : !d ? (
+      ) : !d || waitingForValidPage ? (
         <Loading />
       ) : d.items.length === 0 ? (
         <Message>No items match this search. Try fewer words, or leave out the season and episode.</Message>
@@ -106,7 +134,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
           })}
         </DataTable>
       )}
-      {d && ran && !res.error ? <Pager page={page} pageSize={d.page_size} total={d.total} href={(p) => withParams("search", params, { page: p })} /> : null}
+      {d && ran && !res.error && !waitingForValidPage ? <Pager page={page} pageSize={d.page_size} total={d.total} href={(p) => withParams("search", params, { page: p })} /> : null}
     </div>
   )
 }
