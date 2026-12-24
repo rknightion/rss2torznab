@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -324,6 +325,25 @@ func TestSignsInAndAgainWhenTheSessionExpires(t *testing.T) {
 	if f.logins != 2 {
 		t.Errorf("%d sign-ins, want 2", f.logins)
 	}
+}
+
+// A finished watch must leave active before reporting its result, so a Watch triggered by that
+// result is never dropped as an active duplicate.
+func TestRewatchOnResultStartsNewWatch(t *testing.T) {
+	f := newQB()
+	r := newRig(t, f, "", false)
+	orig := r.count
+	var rewatched atomic.Bool
+	r.count = func(s string) {
+		orig(s)
+		if rewatched.CompareAndSwap(false, true) {
+			f.set(func() { f.name = "Programme" })
+			r.Watch(job())
+		}
+	}
+	r.Watch(job())
+	r.wait(t, "renamed")
+	r.wait(t, "renamed")
 }
 
 // qBittorrent bans an address after a few failed sign-ins, so a wrong password is tried once.

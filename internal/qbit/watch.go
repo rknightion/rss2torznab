@@ -72,11 +72,14 @@ func (r *Renamer) Watch(j Job) {
 	go func() {
 		defer r.wg.Done()
 		defer cancel()
-		w.run(ctx)
+		result := w.run(ctx)
 		r.mu.Lock()
-		defer r.mu.Unlock()
 		if r.active[j.Infohash] == w {
 			delete(r.active, j.Infohash)
+		}
+		r.mu.Unlock()
+		if result != "" {
+			w.end(result)
 		}
 	}()
 }
@@ -114,9 +117,9 @@ type watch struct {
 	lastErr error
 }
 
-// run repeats step until it is done, the deadline passes, or the watch is replaced or closed. The last
-// two are not outcomes: they are neither counted nor logged.
-func (w *watch) run(ctx context.Context) {
+// run repeats step until it is done, the deadline passes, or the watch is replaced or closed,
+// returning the outcome or "" when replaced or closed.
+func (w *watch) run(ctx context.Context) string {
 	for !w.step(ctx) {
 		wait := w.r.timing.slow
 		if time.Since(w.start) < w.r.timing.fastFor {
@@ -125,22 +128,19 @@ func (w *watch) run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return
+				return ""
 			}
 			if w.seen {
-				w.end("failed")
-			} else {
-				w.end("absent")
+				return "failed"
 			}
-			return
+			return "absent"
 		case <-time.After(wait):
 		}
 	}
 	if len(w.sends) == 0 {
-		w.end("unchanged")
-		return
+		return "unchanged"
 	}
-	w.end("renamed")
+	return "renamed"
 }
 
 func (w *watch) end(result string) {
