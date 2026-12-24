@@ -320,7 +320,21 @@ func TestRowValidation(t *testing.T) {
 		{"counts without observed_at", `{"torrent_id":2,"title":"x","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"seeders":3}`, "observed_at"},
 		{"negative seeders", `{"torrent_id":2,"title":"x","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"seeders":-1,"observed_at":"2026-11-30T09:00:00Z"}`, "seeders"},
 		{"unknown bool, array and object fields", `{"torrent_id":3,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"freeleech":true,"tags":["a","b"],"extra":{"k":1}}`, ""},
+		{"bool on non-internal field rejected", `{"torrent_id":2,"title":true,"published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1}`, "title"},
 		{"object as value", `{"torrent_id":2,"title":{"a":1},"published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1}`, "title"},
+		{"internal json bool true", `{"torrent_id":20,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":true}`, ""},
+		{"internal json bool false", `{"torrent_id":21,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":false}`, ""},
+		{"internal json string true", `{"torrent_id":22,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":"true"}`, ""},
+		{"internal json string false", `{"torrent_id":23,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":"false"}`, ""},
+		{"internal json null", `{"torrent_id":24,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":null}`, ""},
+		{"internal json empty string", `{"torrent_id":25,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":""}`, ""},
+		{"internal number 1 rejected", `{"torrent_id":26,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":1}`, "internal"},
+		{"internal number 0 rejected", `{"torrent_id":27,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":0}`, "internal"},
+		{"internal string 1 rejected", `{"torrent_id":28,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":"1"}`, "internal"},
+		{"internal string yes rejected", `{"torrent_id":29,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":"yes"}`, "internal"},
+		{"internal string t rejected", `{"torrent_id":30,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":"t"}`, "internal"},
+		{"internal array rejected", `{"torrent_id":31,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":[true]}`, "internal"},
+		{"internal object rejected", `{"torrent_id":32,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"internal":{"v":true}}`, "internal"},
 		{"tmdb tv", `{"torrent_id":10,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":555,"tmdb_kind":"tv"}`, ""},
 		{"tmdb tv uppercase kind and string id", `{"torrent_id":11,"title":"x S01E01","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":"555","tmdb_kind":"TV"}`, ""},
 		{"tmdb movie accepted", `{"torrent_id":12,"title":"x (2020)","published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1,"tmdb_id":555,"tmdb_kind":"movie"}`, ""},
@@ -564,4 +578,124 @@ func TestDuplicateTorrentIDInSameBatchKeepsFirstKeys(t *testing.T) {
 	if err != nil || len(hits2) != 0 {
 		t.Fatalf("search S01E02 = %d hits, err=%v (want 0)", len(hits2), err)
 	}
+}
+
+func TestInternalFlagImportCSVAndJSONL(t *testing.T) {
+	ctx := context.Background()
+	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+
+	assertInternal := func(t *testing.T, st *store.Store, id int64, want *bool) {
+		t.Helper()
+		h, err := st.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (h.Release.Internal == nil) != (want == nil) || (want != nil && *h.Release.Internal != *want) {
+			t.Fatalf("release %d: internal=%v, want %v", id, h.Release.Internal, want)
+		}
+	}
+
+	t.Run("csv values, rejects, idempotency and feed preservation", func(t *testing.T) {
+		st := openStore(t)
+		feed := model.Release{TorrentID: 7004, RawTitle: "Harbour Lights S01E04 [1080p]", Type: "HD1080p", SizeBytes: 1000, PublishedAt: now,
+			Source: "feed:main", FirstSeenAt: now, LastSeenAt: now, SeenCount: 1}
+		if _, err := st.UpsertFeedItems(ctx, []model.Release{feed}, keysFunc(t, nil)); err != nil {
+			t.Fatal(err)
+		}
+
+		csvData := strings.Join([]string{
+			"torrent_id,title,published_at,type,size_bytes,internal",
+			"7001,Harbour Lights S01E01 [1080p],2026-11-29T20:00:00Z,HD1080p,1000,true",
+			"7002,Harbour Lights S01E02 [1080p],2026-11-29T20:01:00Z,HD1080p,1000,false",
+			"7003,Harbour Lights S01E03 [1080p],2026-11-29T20:02:00Z,HD1080p,1000,",
+			"7004,Harbour Lights S01E04 [1080p],2026-11-29T20:03:00Z,HD1080p,1000,TRUE",
+			"7005,Harbour Lights S01E05 [1080p],2026-11-29T20:04:00Z,HD1080p,1000,FALSE",
+			"7006,Harbour Lights S01E06 [1080p],2026-11-29T20:05:00Z,HD1080p,1000,1",
+			"7007,Harbour Lights S01E07 [1080p],2026-11-29T20:06:00Z,HD1080p,1000,yes",
+			"7008,Harbour Lights S01E08 [1080p],2026-11-29T20:07:00Z,HD1080p,1000,0",
+			"7009,Harbour Lights S01E09 [1080p],2026-11-29T20:08:00Z,HD1080p,1000,maybe",
+		}, "\n") + "\n"
+		path := filepath.Join(t.TempDir(), "internal.csv")
+		if err := os.WriteFile(path, []byte(csvData), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		im := New(st, keysFunc(t, nil), testCats)
+		res, err := im.Import(ctx, path, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.New != 4 || res.Duplicate != 1 || res.Filled != 1 || res.Rejected != 4 {
+			t.Fatalf("first import: %+v", res)
+		}
+		rej := readRejects(t, res.RejectsPath)
+		if len(rej) != 4 {
+			t.Fatalf("rejects: %+v", rej)
+		}
+		for i, wantLine := range []int{7, 8, 9, 10} {
+			if rej[i].Line != wantLine || !strings.Contains(rej[i].Reason, "internal") {
+				t.Errorf("reject[%d] = %+v, want line %d naming internal", i, rej[i], wantLine)
+			}
+		}
+
+		yes, no := true, false
+		assertInternal(t, st, 7001, &yes)
+		assertInternal(t, st, 7002, &no)
+		assertInternal(t, st, 7003, nil)
+		assertInternal(t, st, 7004, &yes)
+		assertInternal(t, st, 7005, &no)
+
+		// Second identical import changes nothing.
+		res2, err := im.Import(ctx, path, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res2.New != 0 || res2.Duplicate != 5 || res2.Filled != 0 || res2.Rejected != 4 {
+			t.Fatalf("second import: %+v", res2)
+		}
+
+		// Later feed poll keeps the filled internal flag on 7004 and imported 7001.
+		feed7001 := model.Release{TorrentID: 7001, RawTitle: "Harbour Lights S01E01 [1080p]", Type: "HD1080p", SizeBytes: 1000, PublishedAt: now,
+			Source: "feed:main", FirstSeenAt: now, LastSeenAt: now.Add(time.Hour), SeenCount: 1}
+		feed7004 := feed
+		feed7004.LastSeenAt = now.Add(time.Hour)
+		if _, err := st.UpsertFeedItems(ctx, []model.Release{feed7001, feed7004}, keysFunc(t, nil)); err != nil {
+			t.Fatal(err)
+		}
+		assertInternal(t, st, 7001, &yes)
+		assertInternal(t, st, 7004, &yes)
+	})
+
+	t.Run("jsonl values and idempotency", func(t *testing.T) {
+		st := openStore(t)
+		jsonlData := strings.Join([]string{
+			`{"torrent_id":8001,"title":"Harbour Lights S01E01 [1080p]","published_at":"2026-11-29T20:00:00Z","type":"HD1080p","size_bytes":1000,"internal":true}`,
+			`{"torrent_id":8002,"title":"Harbour Lights S01E02 [1080p]","published_at":"2026-11-29T20:01:00Z","type":"HD1080p","size_bytes":1000,"internal":false}`,
+			`{"torrent_id":8003,"title":"Harbour Lights S01E03 [1080p]","published_at":"2026-11-29T20:02:00Z","type":"HD1080p","size_bytes":1000}`,
+		}, "\n") + "\n"
+		path := filepath.Join(t.TempDir(), "internal.jsonl")
+		if err := os.WriteFile(path, []byte(jsonlData), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		im := New(st, keysFunc(t, nil), testCats)
+		res, err := im.Import(ctx, path, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.New != 3 || res.Duplicate != 0 || res.Rejected != 0 {
+			t.Fatalf("first import: %+v", res)
+		}
+		yes, no := true, false
+		assertInternal(t, st, 8001, &yes)
+		assertInternal(t, st, 8002, &no)
+		assertInternal(t, st, 8003, nil)
+
+		res2, err := im.Import(ctx, path, Options{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res2.New != 0 || res2.Duplicate != 3 || res2.Filled != 0 || res2.Rejected != 0 {
+			t.Fatalf("second import: %+v", res2)
+		}
+	})
 }

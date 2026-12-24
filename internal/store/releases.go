@@ -18,7 +18,7 @@ type UpsertStats struct{ New, Seen, Renamed, Merged, Filled, Duplicate int }
 type KeysFunc func(model.Release) model.Keys
 
 const releaseCols = `torrent_id, raw_title, category_id, category_name, type, size_bytes, uploader,
- published_at, info_url, freeleech, double_upload, source, first_seen_at, last_seen_at, seen_count,
+ published_at, info_url, freeleech, double_upload, internal, source, first_seen_at, last_seen_at, seen_count,
  gone_at, tvdb_id, tvdb_source, tmdb_id, infohash, snap_seeders, snap_leechers, snap_completed, snap_observed_at,
  name_fold, ep_title_fold, country, season, episode_from, episode_to, air_date, year, is_pack, forms,
  norm_version, profile_hash`
@@ -27,18 +27,18 @@ type scanner interface{ Scan(dest ...any) error }
 
 func scanHit(sc scanner) (Hit, error) {
 	var (
-		h                                        Hit
-		r                                        = &h.Release
-		k                                        = &h.Keys
-		catID, fl, du, tvdb, tmdb, snS, snL, snC sql.NullInt64
-		pub, first, last, gone, snObs            sql.NullInt64
-		season, epFrom, epTo, year               sql.NullInt64
-		uploader, infohash, airDate              sql.NullString
-		isPack                                   int
-		forms                                    int
+		h                                              Hit
+		r                                              = &h.Release
+		k                                              = &h.Keys
+		catID, fl, du, intl, tvdb, tmdb, snS, snL, snC sql.NullInt64
+		pub, first, last, gone, snObs                  sql.NullInt64
+		season, epFrom, epTo, year                     sql.NullInt64
+		uploader, infohash, airDate                    sql.NullString
+		isPack                                         int
+		forms                                          int
 	)
 	err := sc.Scan(&r.TorrentID, &r.RawTitle, &catID, &r.CategoryName, &r.Type, &r.SizeBytes, &uploader,
-		&pub, &r.InfoURL, &fl, &du, &r.Source, &first, &last, &r.SeenCount,
+		&pub, &r.InfoURL, &fl, &du, &intl, &r.Source, &first, &last, &r.SeenCount,
 		&gone, &tvdb, &r.TVDBSource, &tmdb, &infohash, &snS, &snL, &snC, &snObs,
 		&k.NameFold, &k.EpisodeTitleFold, &k.Country, &season, &epFrom, &epTo, &airDate, &year, &isPack, &forms,
 		&k.Version, &k.ProfileHash)
@@ -48,7 +48,7 @@ func scanHit(sc scanner) (Hit, error) {
 	r.CategoryID = nullInt(catID)
 	r.Uploader = nullStr(uploader)
 	r.PublishedAt, r.FirstSeenAt, r.LastSeenAt = fromUnix(pub), fromUnix(first), fromUnix(last)
-	r.Freeleech, r.DoubleUpload = nullBool(fl), nullBool(du)
+	r.Freeleech, r.DoubleUpload, r.Internal = nullBool(fl), nullBool(du), nullBool(intl)
 	if gone.Valid {
 		t := fromUnix(gone)
 		r.GoneAt = &t
@@ -142,33 +142,34 @@ func insertRelease(ctx context.Context, tx *sql.Tx, r model.Release, k model.Key
 		snS, snL, snC, snObs = r.Snapshot.Seeders, r.Snapshot.Leechers, r.Snapshot.Completed, unix(r.Snapshot.ObservedAt)
 	}
 	args := []any{r.TorrentID, r.RawTitle, intArg(r.CategoryID), r.CategoryName, r.Type, r.SizeBytes, r.Uploader,
-		r.PublishedAt.Unix(), r.InfoURL, boolArg(r.Freeleech), boolArg(r.DoubleUpload), r.Source,
+		r.PublishedAt.Unix(), r.InfoURL, boolArg(r.Freeleech), boolArg(r.DoubleUpload), boolArg(r.Internal), r.Source,
 		r.FirstSeenAt.Unix(), r.LastSeenAt.Unix(), max(r.SeenCount, 1),
 		intArg(r.TVDBID), r.TVDBSource, intArg(r.TMDBID), r.Infohash, snS, snL, snC, snObs}
 	args = append(args, keyArgs(k)...)
 	_, err := tx.ExecContext(ctx, `INSERT INTO releases (torrent_id, raw_title, category_id, category_name, type,
- size_bytes, uploader, published_at, info_url, freeleech, double_upload, source, first_seen_at, last_seen_at,
+ size_bytes, uploader, published_at, info_url, freeleech, double_upload, internal, source, first_seen_at, last_seen_at,
  seen_count, tvdb_id, tvdb_source, tmdb_id, infohash, snap_seeders, snap_leechers, snap_completed, snap_observed_at,
  name_fold, ep_title_fold, country, season, episode_from, episode_to, air_date, year, is_pack, forms,
- norm_version, profile_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, args...)
+ norm_version, profile_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, args...)
 	return err
 }
 
 type existing struct {
-	source, rawTitle, tvdbSource string
-	tvdbID, tmdbID               sql.NullInt64
-	hasInfohash, hasSnapshot     bool
+	source, rawTitle, tvdbSource          string
+	tvdbID, tmdbID                        sql.NullInt64
+	hasInternal, hasInfohash, hasSnapshot bool
 }
 
 func lookup(ctx context.Context, tx *sql.Tx, id int64) (*existing, error) {
 	var e existing
 	var infohash sql.NullString
-	var snapSeeders sql.NullInt64
-	err := tx.QueryRowContext(ctx, `SELECT source, raw_title, tvdb_id, tvdb_source, tmdb_id, infohash, snap_seeders FROM releases WHERE torrent_id = ?`, id).
-		Scan(&e.source, &e.rawTitle, &e.tvdbID, &e.tvdbSource, &e.tmdbID, &infohash, &snapSeeders)
+	var intl, snapSeeders sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT source, raw_title, tvdb_id, tvdb_source, tmdb_id, internal, infohash, snap_seeders FROM releases WHERE torrent_id = ?`, id).
+		Scan(&e.source, &e.rawTitle, &e.tvdbID, &e.tvdbSource, &e.tmdbID, &intl, &infohash, &snapSeeders)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
+	e.hasInternal = intl.Valid
 	e.hasInfohash = infohash.Valid
 	e.hasSnapshot = snapSeeders.Valid
 	return &e, err
@@ -298,7 +299,7 @@ func (s *Store) UpsertFeedItems(ctx context.Context, rs []model.Release, keys Ke
 }
 
 // UpsertImported inserts imported rows that are absent. For a row that exists, it fills only a null
-// TVDB id, infohash or snapshot.
+// TVDB id, TMDB id, internal flag, infohash or snapshot.
 func (s *Store) UpsertImported(ctx context.Context, rs []model.Release, keys KeysFunc) (UpsertStats, error) {
 	return s.UpsertImportedWithRun(ctx, rs, keys, nil)
 }
@@ -359,6 +360,10 @@ func (s *Store) UpsertImportedWithRun(ctx context.Context, rs []model.Release, k
 					args = append(args, *r.TVDBID, r.TVDBSource)
 				}
 			}
+		}
+		if !e.hasInternal && r.Internal != nil {
+			sets = append(sets, "internal = ?")
+			args = append(args, boolArg(r.Internal))
 		}
 		if !e.hasInfohash && r.Infohash != nil {
 			sets = append(sets, "infohash = ?")

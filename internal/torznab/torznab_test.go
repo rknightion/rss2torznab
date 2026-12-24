@@ -857,3 +857,36 @@ func TestSearchErrorLogsCanonicalFunction(t *testing.T) {
 		}
 	}
 }
+
+func TestInternalTagAttribute(t *testing.T) {
+	yes, no := true, false
+	marked := newHarness(t, false,
+		searchtest.Spec{ID: 1, Name: "internal show", Type: "HD1080p", Season: I(1), Ep: I(1), Forms: std, Imported: true, Internal: &yes},
+		searchtest.Spec{ID: 2, Name: "regular show", Type: "HD1080p", Season: I(1), Ep: I(2), Forms: std, Imported: true, Internal: &no},
+		searchtest.Spec{ID: 3, Name: "plain show", Type: "HD1080p", Season: I(1), Ep: I(3), Forms: std},
+	)
+	baseline := newHarness(t, false,
+		searchtest.Spec{ID: 2, Name: "regular show", Type: "HD1080p", Season: I(1), Ep: I(2), Forms: std, Imported: true},
+		searchtest.Spec{ID: 3, Name: "plain show", Type: "HD1080p", Season: I(1), Ep: I(3), Forms: std},
+	)
+
+	for _, q := range []string{"t=search", "t=tvsearch&q=internal+show"} {
+		r := results(t, marked.get(api(q)))
+		by := map[string]item{}
+		for _, it := range r.Channel.Items {
+			by[it.GUID] = it
+		}
+		if got := by["rss2torznab-1"].attrs("tag"); !slices.Equal(got, []string{"internal"}) {
+			t.Errorf("%s: marked item tag attrs = %v, want [internal]", q, got)
+		}
+	}
+
+	// Unmarked (false or nil) releases produce output identical to before.
+	for _, q := range []string{"t=search&q=regular+show", "t=search&q=plain+show"} {
+		gotRec := marked.get(api(q))
+		wantRec := baseline.get(api(q))
+		if gotRec.Body.String() != wantRec.Body.String() {
+			t.Errorf("%s: unmarked XML changed:\ngot:\n%s\nwant:\n%s", q, gotRec.Body.String(), wantRec.Body.String())
+		}
+	}
+}

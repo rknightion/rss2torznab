@@ -737,3 +737,87 @@ func TestTMDBImportFillAndFeedPrecedence(t *testing.T) {
 		t.Fatalf("feed poll lost name match fallback on release 3: tvdb=%d src=%q", *h3.Release.TVDBID, h3.Release.TVDBSource)
 	}
 }
+
+func TestInternalFlagPersistenceAndUpserts(t *testing.T) {
+	s, _ := open(t)
+	ctx := context.Background()
+	yes, no := true, false
+
+	// 1. Seed a feed row with nil internal, and an imported row with internal=true and internal=false.
+	if _, err := s.UpsertFeedItems(ctx, []model.Release{rel(1, "Feed Show S01E01")}, keysFromTitle); err != nil {
+		t.Fatal(err)
+	}
+	imp2 := rel(2, "Imported True S01E02")
+	imp2.Internal = &yes
+	imp3 := rel(3, "Imported False S01E03")
+	imp3.Internal = &no
+	imp4 := rel(4, "Imported Nil S01E04")
+	if st, err := s.UpsertImported(ctx, []model.Release{imp2, imp3, imp4}, keysFromTitle); err != nil || st.New != 3 {
+		t.Fatalf("seed import: %+v %v", st, err)
+	}
+
+	assertInternal := func(id int64, want *bool) {
+		t.Helper()
+		h, err := s.Get(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (h.Release.Internal == nil) != (want == nil) || (want != nil && *h.Release.Internal != *want) {
+			t.Fatalf("release %d internal = %v, want %v", id, h.Release.Internal, want)
+		}
+	}
+	assertInternal(1, nil)
+	assertInternal(2, &yes)
+	assertInternal(3, &no)
+	assertInternal(4, nil)
+
+	// Search returns the same internal flags via scanHit.
+	hits, err := s.Search(ctx, SearchQuery{})
+	if err != nil || len(hits) != 4 {
+		t.Fatalf("search: len=%d err=%v", len(hits), err)
+	}
+
+	// 2. Importing over an existing feed row fills missing internal.
+	imp1 := rel(1, "Feed Show S01E01")
+	imp1.Internal = &yes
+	if st, err := s.UpsertImported(ctx, []model.Release{imp1}, keysFromTitle); err != nil || st.Filled != 1 {
+		t.Fatalf("fill feed row: %+v %v", st, err)
+	}
+	assertInternal(1, &yes)
+
+	// 3. Second identical import changes nothing (Duplicate, Filled=0).
+	if st, err := s.UpsertImported(ctx, []model.Release{imp1, imp2, imp3, imp4}, keysFromTitle); err != nil || st.Duplicate != 4 || st.Filled != 0 {
+		t.Fatalf("second identical import: %+v %v", st, err)
+	}
+
+	// 4. Existing non-null internal (true or false) is never overwritten by a later import.
+	flip1 := rel(1, "Feed Show S01E01")
+	flip1.Internal = &no
+	flip3 := rel(3, "Imported False S01E03")
+	flip3.Internal = &yes
+	if st, err := s.UpsertImported(ctx, []model.Release{flip1, flip3}, keysFromTitle); err != nil || st.Duplicate != 2 || st.Filled != 0 {
+		t.Fatalf("overwrite attempt: %+v %v", st, err)
+	}
+	assertInternal(1, &yes)
+	assertInternal(3, &no)
+
+	// 5. Later feed polls across all 3 update paths keep internal:
+	// - release 2: import -> feed merge
+	// - release 1: repeat sight, then rename
+	// - release 3: import -> feed merge
+	if st, err := s.UpsertFeedItems(ctx, []model.Release{
+		rel(1, "Feed Show S01E01"),
+		rel(2, "Imported True S01E02"),
+		rel(3, "Imported False S01E03"),
+	}, keysFromTitle); err != nil || st.Seen != 1 || st.Merged != 2 {
+		t.Fatalf("feed poll 1: %+v %v", st, err)
+	}
+	if st, err := s.UpsertFeedItems(ctx, []model.Release{
+		rel(1, "Feed Show Renamed S01E01"),
+	}, keysFromTitle); err != nil || st.Renamed != 1 {
+		t.Fatalf("feed rename: %+v %v", st, err)
+	}
+	assertInternal(1, &yes)
+	assertInternal(2, &yes)
+	assertInternal(3, &no)
+}
