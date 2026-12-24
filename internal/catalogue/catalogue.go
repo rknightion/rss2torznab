@@ -170,6 +170,22 @@ func (m *Matcher) MatchRelease(tmdbID *int64, k model.Keys) (store.Series, bool)
 	return m.Match(k)
 }
 
+// SeriesFor resolves the series a stored release belongs to for rendering, checking its TVDB id
+// first (without falling back to another series if that TVDB id is unknown to the catalogue), then
+// its TMDB id, and finally name matching.
+func (m *Matcher) SeriesFor(r model.Release, k model.Keys) (store.Series, bool) {
+	if m == nil {
+		return store.Series{}, false
+	}
+	if r.TVDBID != nil {
+		if idx := m.byID[*r.TVDBID]; idx != nil {
+			return idx.series, true
+		}
+		return store.Series{}, false
+	}
+	return m.MatchRelease(r.TMDBID, k)
+}
+
 // Annotate sets a release's TVDB id from the catalogue when it has none. An id already on the
 // release (from an import) is never replaced.
 func (m *Matcher) Annotate(r *model.Release, k model.Keys) {

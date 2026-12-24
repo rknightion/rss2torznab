@@ -109,9 +109,28 @@ func (c Catalogue) SeriesType(id int64) string {
 	return ""
 }
 
-// MatchSeriesType implements search.Catalogue: a country-tagged release matches only a title with
-// that country code; any other release matches exactly one series by exact folded name.
-func (c Catalogue) MatchSeriesType(k model.Keys) (string, string, bool) {
+// MatchSeriesType implements search.Catalogue: checks TVDB id first (without falling back if
+// unknown to the catalogue), then unique TMDB id, then name matching.
+func (c Catalogue) MatchSeriesType(r model.Release, k model.Keys) (string, string, bool) {
+	if r.TVDBID != nil {
+		if s := c.find(*r.TVDBID); s != nil {
+			return s.SeriesType, s.Title, true
+		}
+		return "", "", false
+	}
+	if r.TMDBID != nil && *r.TMDBID > 0 {
+		var hit *store.Series
+		n := 0
+		for i := range c.Series {
+			if c.Series[i].TMDBID == *r.TMDBID {
+				hit = &c.Series[i]
+				n++
+			}
+		}
+		if n == 1 {
+			return hit.SeriesType, hit.Title, true
+		}
+	}
 	want := k.NameFold
 	if k.Country != "" {
 		want = " " + strings.TrimSpace(k.NameFold) + " " + strings.ToLower(k.Country) + " "
@@ -144,8 +163,8 @@ func (l Live) TitlesFor(id int64) []string { return l.M().TitlesFor(id) }
 func (l Live) SeriesType(id int64) string { return l.M().SeriesType(id) }
 
 // MatchSeriesType implements search.Catalogue.
-func (l Live) MatchSeriesType(k model.Keys) (string, string, bool) {
-	s, ok := l.M().Match(k)
+func (l Live) MatchSeriesType(r model.Release, k model.Keys) (string, string, bool) {
+	s, ok := l.M().SeriesFor(r, k)
 	if !ok {
 		return "", "", false
 	}
@@ -188,6 +207,7 @@ type Spec struct {
 	Forms        model.FormSet
 	EpTitle      string
 	TVDB         int64 // catalogue TVDB id
+	TMDB         int64 // optional TMDB id
 	Imported     bool  // seed through UpsertImported with TVDB as an import id
 	Gone         bool
 	Freeleech    *bool
@@ -249,6 +269,10 @@ func Seed(t testing.TB, s *store.Store, specs ...Spec) {
 			k.AirDate = &d
 		}
 		keys[sp.ID] = k
+		if sp.TMDB != 0 {
+			v := sp.TMDB
+			r.TMDBID = &v
+		}
 		if sp.Imported {
 			r.Source = "import"
 			if sp.TVDB != 0 {

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rknightion/rss2torznab/internal/catalogue"
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/search"
 	"github.com/rknightion/rss2torznab/internal/search/searchtest"
@@ -550,5 +551,52 @@ func TestNonRSSRenderFailureServesRawTitleWithSameGUID(t *testing.T) {
 	}
 	if it := dres.Items[0]; it.Form != 0 || it.FormName() != "standard" || it.Title != "render fail raw 2" || it.GUID() != "rss2torznab-2" {
 		t.Fatalf("failed daily item: %+v guid=%s", it, it.GUID())
+	}
+}
+
+func TestIDMatchEchoesSeriesTitleAndType(t *testing.T) {
+	series := []store.Series{
+		{TVDBID: 1001, Title: "Harbour Lights", SeriesType: "daily", TitlesFold: []string{" harbour lights "}},
+		{TVDBID: 1003, TMDBID: 555, Title: "Still Water", SeriesType: "standard", TitlesFold: []string{" still water "}},
+		{TVDBID: 1004, TMDBID: 556, Title: "Daily Chronicle", SeriesType: "daily", TitlesFold: []string{" daily chronicle "}},
+		{TVDBID: 1005, Title: "Canonical Alias", SeriesType: "daily", TitlesFold: []string{" colliding name "}},
+	}
+	m := catalogue.NewMatcher(series)
+	catalogues := map[string]search.Catalogue{
+		"live": searchtest.Live{M: func() *catalogue.Matcher { return m }},
+		"fake": searchtest.Catalogue{Series: series},
+	}
+
+	for name, cat := range catalogues {
+		t.Run(name, func(t *testing.T) {
+			s := newSearcher(t, cat, search.Options{},
+				// 1: TMDB-resolved TVDB 1003 ("Still Water", standard) whose raw name collides with 1001 ("Harbour Lights", daily).
+				searchtest.Spec{ID: 1, Name: "harbour lights", Season: I(1), Ep: I(1), Air: "2026-11-29", Forms: std | daily, TVDB: 1003, TMDB: 555},
+				// 2: TMDB 556 ("Daily Chronicle", daily) before refresh (TVDB nil) whose raw name matches nothing.
+				searchtest.Spec{ID: 2, Name: "completely unrelated", Season: I(1), Ep: I(2), Air: "2026-11-29", Forms: std | daily, TMDB: 556},
+				// 3: Imported TVDB 9999 (not in catalogue) whose raw name matches 1005 ("Canonical Alias", daily).
+				searchtest.Spec{ID: 3, Name: "colliding name", Season: I(1), Ep: I(3), Air: "2026-11-29", Forms: std | daily, Imported: true, TVDB: 9999},
+			)
+
+			// tvdbid=1003 must echo Still Water and pick standard (not Harbour Lights or daily).
+			res := do(t, s, search.Params{T: "tvsearch", TVDBID: i64(1003)})
+			if len(res.Items) != 1 || res.Items[0].Form != std || !strings.HasPrefix(res.Items[0].Title, "Still.Water.S01E01") {
+				t.Fatalf("tvdbid=1003: got %v %v", brief(res), titles(res))
+			}
+
+			// RSS must likewise resolve release 1 to Still Water (standard), release 2 to Daily Chronicle (daily),
+			// and keep release 3 untyped with its own derived name (never Canonical Alias).
+			rss := do(t, s, search.Params{T: "search"})
+			if got := brief(rss); !slices.Equal(got, []string{"3:standard", "3:daily", "2:daily", "1:standard"}) {
+				t.Fatalf("rss forms = %v, want [3:standard 3:daily 2:daily 1:standard]", got)
+			}
+			gotTitles := titles(rss)
+			if !strings.HasPrefix(gotTitles[0], "Colliding.Name.S01E03") ||
+				!strings.HasPrefix(gotTitles[1], "Colliding.Name.2026.11.29") ||
+				!strings.HasPrefix(gotTitles[2], "Daily.Chronicle.2026.11.29") ||
+				!strings.HasPrefix(gotTitles[3], "Still.Water.S01E01") {
+				t.Fatalf("rss titles = %v", gotTitles)
+			}
+		})
 	}
 }

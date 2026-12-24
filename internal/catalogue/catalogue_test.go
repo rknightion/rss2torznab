@@ -689,4 +689,20 @@ func TestRefreshTMDBMatchingAndPrecedence(t *testing.T) {
 	if _, ok := c2.Matcher().MatchTMDB(777); ok {
 		t.Error("after Load MatchTMDB(777) matched despite ambiguity")
 	}
+
+	// SeriesFor checks TVDB id (without falling back when unknown), then TMDB id, then name.
+	m := c2.Matcher()
+	kHarbour := keysFor("Harbour Lights", "")
+	if se, ok := m.SeriesFor(model.Release{TVDBID: i64(1003), TMDBID: i64(555)}, kHarbour); !ok || se.TVDBID != 1003 {
+		t.Errorf("SeriesFor known TVDB = (%+v, %v), want 1003", se, ok)
+	}
+	if se, ok := m.SeriesFor(model.Release{TVDBID: i64(9999), TMDBID: i64(555)}, kHarbour); ok {
+		t.Errorf("SeriesFor unknown TVDB = %+v, want no match (must not fall back)", se)
+	}
+	if se, ok := m.SeriesFor(model.Release{TMDBID: i64(555)}, kHarbour); !ok || se.TVDBID != 1003 {
+		t.Errorf("SeriesFor TMDB = (%+v, %v), want 1003", se, ok)
+	}
+	if se, ok := m.SeriesFor(model.Release{TMDBID: i64(777)}, kHarbour); !ok || se.TVDBID != 1001 {
+		t.Errorf("SeriesFor ambiguous TMDB fallback = (%+v, %v), want 1001", se, ok)
+	}
 }
