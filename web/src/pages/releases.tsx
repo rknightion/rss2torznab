@@ -7,9 +7,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { useApi, type ReleasePage, type Status } from "@/lib/api"
 import { count, plural } from "@/lib/format"
 import { clampedPageLink, link, parsePage, withParams } from "@/lib/route"
+import { useTorrentDownloads } from "@/lib/torrent"
 import { navigate } from "@/lib/use-route"
 import { Failed, FilterRow, freshness, Loading, Message, Pager, SearchField, StaleAlert } from "@/parts/parts"
 import { ReleaseTable } from "@/parts/release-table"
+import { TorrentDownloadAlert } from "@/parts/torrent-download"
 
 const STATES = [
   ["", "All"],
@@ -26,7 +28,13 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
   if (page === 1) query.delete("page")
   else query.set("page", String(page))
   const list = useApi<ReleasePage>(`releases?${query}`, 60_000)
-  const set = (changes: Record<string, string | undefined>, replace = false) => navigate(withParams("releases", params, changes), replace)
+  const { busyIds, error: downloadError, download, clearError } = useTorrentDownloads(({ status }) => {
+    if (status === 200 || status === 404) list.reload()
+  })
+  const set = (changes: Record<string, string | undefined>, replace = false) => {
+    clearError()
+    navigate(withParams("releases", params, changes), replace)
+  }
   const filtered = [...params.keys()].some((k) => k !== "page")
   const d = list.data
   const redirect = clampedPageLink("releases", params, d && !list.stale && !list.error ? { total: d.total, pageSize: d.page_size } : undefined)
@@ -83,6 +91,7 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
       </FilterRow>
       <TabsContent value={state} className="flex min-h-0 flex-col">
         {d && list.error && !list.stale && !waitingForValidPage ? <StaleAlert error={list.error} onRetry={list.reload} className="my-2 shrink-0" /> : null}
+        <TorrentDownloadAlert error={downloadError} onDismiss={clearError} className="my-2 shrink-0" />
         {waitingForValidPage ? (
           <Loading />
         ) : !d ? (
@@ -92,7 +101,7 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
             <Loading />
           )
         ) : d.items.length > 0 ? (
-          <ReleaseTable items={d.items} now={now} fill />
+          <ReleaseTable items={d.items} now={now} fill busyIds={busyIds} onDownload={download} />
         ) : filtered ? (
           <Message
             action={

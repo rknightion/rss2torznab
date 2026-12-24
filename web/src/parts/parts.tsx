@@ -60,6 +60,7 @@ export interface Column {
   /** Width class; the one column without a width takes the rest. */
   width?: string
   right?: boolean
+  srOnly?: boolean
 }
 
 /**
@@ -83,7 +84,7 @@ export function DataTable({ columns, fill, minWidth, children }: { columns: Colu
           <TableRow className="hover:bg-transparent">
             {columns.map((c, i) => (
               <TableHead key={c.label} className={cn("h-8 text-xs text-ink-muted", i === 0 && "pl-6", i === columns.length - 1 && "pr-6", c.width, c.right && "text-right")}>
-                {c.label}
+                {c.srOnly ? <span className="sr-only">{c.label}</span> : c.label}
               </TableHead>
             ))}
           </TableRow>

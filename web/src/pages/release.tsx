@@ -6,9 +6,10 @@ import { FactStrip, type Fact } from "@/components/blocks/fact-strip"
 import { Button } from "@/components/ui/button"
 import { StatusWord } from "@/components/ui/status-word"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ApiError, request, useApi, type ReleaseDetail } from "@/lib/api"
-import { absolute, bytes, count, span } from "@/lib/format"
+import { useApi, type ReleaseDetail } from "@/lib/api"
+import { absolute, bytes, count } from "@/lib/format"
 import { link } from "@/lib/route"
+import { useTorrentDownloads } from "@/lib/torrent"
 import { canGoBack, goBack } from "@/lib/use-route"
 import { Cell, DataTable, Failed, Loading, MICRO, Row, TextLink } from "@/parts/parts"
 
@@ -74,33 +75,19 @@ export function ReleasePage({ id }: { id: string }) {
 }
 
 function TorrentButton({ data, onSettled }: { data: ReleaseDetail; onSettled: () => void }) {
-  const [busy, setBusy] = React.useState(false)
-  const [error, setError] = React.useState("")
   const gone = Boolean(data.gone_at)
   const id = data.release.id
-
-  const download = async () => {
-    setBusy(true)
-    setError("")
-    try {
-      const res = await request(`releases/${id}/torrent`, { method: "POST" })
-      const url = URL.createObjectURL(await res.blob())
-      const a = document.createElement("a")
-      a.href = url
-      a.download = `${id}.torrent`
-      a.click()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
-    } catch (e) {
-      setError(explain(e))
-    } finally {
-      setBusy(false)
-      onSettled() // a fetch can record an infohash or find the release gone
-    }
-  }
+  const { busyIds, error, download } = useTorrentDownloads(onSettled) // a fetch can record an infohash or find the release gone
+  const busy = busyIds.has(id)
 
   return (
     <div className="col-span-full flex max-w-80 flex-col items-end justify-self-end gap-1 @2xl/record:col-span-1">
-      <Button className="focus-visible:outline-solid focus-visible:outline-nav-selected" onClick={download} busy={busy} disabled={gone}>
+      <Button
+        className="focus-visible:outline-solid focus-visible:outline-nav-selected"
+        onClick={() => download(id)}
+        busy={busy}
+        disabled={gone || busy}
+      >
         {busy ? null : <DownloadSimpleIcon data-icon="inline-start" />}
         {busy ? "Waiting for the site" : "Download torrent"}
       </Button>
@@ -112,22 +99,6 @@ function TorrentButton({ data, onSettled }: { data: ReleaseDetail; onSettled: ()
       </p>
     </div>
   )
-}
-
-function explain(e: unknown): string {
-  if (!(e instanceof ApiError)) return "The torrent could not be downloaded. Try again."
-  switch (e.status) {
-    case 404:
-      return "The site no longer has this torrent."
-    case 429:
-      return e.retryAfter ? `The site is being given a rest. Try again in ${span(e.retryAfter * 1000)}.` : "The site is being given a rest. Try again later."
-    case 503:
-      return "The site refused the RSS key. Set a new key and restart."
-    case 0:
-      return e.message
-    default:
-      return "The site did not send the torrent. Try again."
-  }
 }
 
 const PAIR = [{ label: "Field", width: "w-1/2 sm:w-56" }, { label: "Value" }]

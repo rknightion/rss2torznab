@@ -7,8 +7,10 @@ import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select"
 import { useApi, type SearchPage as Results } from "@/lib/api"
 import { absolute, bytes, plural, relative } from "@/lib/format"
 import { clampedPageLink, link, parsePage, withParams } from "@/lib/route"
+import { useTorrentDownloads } from "@/lib/torrent"
 import { navigate } from "@/lib/use-route"
 import { Cell, DataTable, Failed, freshness, IdLink, Loading, Message, Pager, Row, TimeCell } from "@/parts/parts"
+import { TORRENT_COLUMN, TorrentDownloadAlert, TorrentDownloadCell } from "@/parts/torrent-download"
 
 const CATEGORIES = [
   ["", "Any"],
@@ -49,6 +51,9 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
   query.delete("page")
   query.set("offset", String((page - 1) * 100))
   const res = useApi<Results>(ran ? `search?${query}` : null)
+  const { busyIds, error: downloadError, download, clearError } = useTorrentDownloads(({ status }) => {
+    if (status === 404) res.reload()
+  })
   const d = res.data
   const redirect = clampedPageLink(
     "search",
@@ -64,6 +69,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
 
   const submit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault()
+    clearError()
     const trimmed: Record<string, string> = {}
     for (const f of FIELDS) trimmed[f.name] = (fields[f.name] ?? "").trim()
     setFields(trimmed)
@@ -116,6 +122,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
           </span>
         ) : null}
       </form>
+      <TorrentDownloadAlert error={downloadError} onDismiss={clearError} className="my-2 shrink-0" />
       {!ran ? (
         <Message>Run a search to see exactly what a Torznab client would be given. It reads the store and sends nothing to the site.</Message>
       ) : res.error && !res.stale ? (
@@ -127,6 +134,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
       ) : (
         <DataTable
           fill
+          minWidth="min-w-[924px]"
           columns={[
             { label: "Title" },
             { label: "Form", width: "w-28" },
@@ -134,6 +142,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
             { label: "TVDB id", width: "w-24" },
             { label: "Size", width: "w-24", right: true },
             { label: "Published", width: "w-32" },
+            TORRENT_COLUMN,
           ]}
         >
           {d.items.map((it) => {
@@ -150,6 +159,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
                 <Cell className="font-mono text-xs tabular-nums">{it.tvdb_id ?? <span className="text-ink-muted">none</span>}</Cell>
                 <Cell className="text-right font-mono text-xs tabular-nums">{bytes(it.size_bytes)}</Cell>
                 <TimeCell title={absolute(it.published_at)}>{relative(it.published_at, now)}</TimeCell>
+                <TorrentDownloadCell id={it.id} title={it.title} busy={busyIds.has(it.id)} onDownload={download} />
               </Row>
             )
           })}
