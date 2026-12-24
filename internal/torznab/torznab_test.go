@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -498,6 +499,8 @@ func TestErrors(t *testing.T) {
 		code       int
 	}{
 		{"wrong key", "/api?apikey=wrong&t=search", 100},
+		{"wrong key same length", "/api?apikey=" + strings.Repeat("X", len(apiKey)) + "&t=search", 100},
+		{"wrong key longer", "/api?apikey=" + apiKey + "extra&t=search", 100},
 		{"wrong key on caps", "/api?apikey=wrong&t=caps", 100},
 		{"no key", "/api?t=search", 100},
 		{"empty key", "/api?apikey=&t=caps", 100},
@@ -821,5 +824,36 @@ func TestFeedUpsertClearsGoneAtInSearchAndDownload(t *testing.T) {
 	}
 	if h.fetch.callCount() != 2 {
 		t.Fatalf("fetches=%d, want 2", h.fetch.callCount())
+	}
+}
+
+type errSearcher struct{ err error }
+
+func (e errSearcher) Do(context.Context, search.Params) (search.Result, error) {
+	return search.Result{}, e.err
+}
+
+func (errSearcher) CategoryOf(string) (int, bool) { return 0, false }
+
+func TestSearchErrorLogsCanonicalFunction(t *testing.T) {
+	var buf bytes.Buffer
+	srv := torznab.New(torznab.Config{
+		APIKey: apiKey,
+		Logger: slog.New(slog.NewTextHandler(&buf, nil)),
+	}, torznab.Deps{
+		Search: errSearcher{err: errors.New("boom")},
+	})
+	h := srv.Handler()
+	for _, fn := range []string{"search", "tvsearch"} {
+		buf.Reset()
+		req := httptest.NewRequest("GET", "/api?apikey="+apiKey+"&t="+fn, nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("%s: status %d, want 500", fn, rec.Code)
+		}
+		if !strings.Contains(buf.String(), "t="+fn) {
+			t.Fatalf("%s: log %q missing canonical t=%s", fn, buf.String(), fn)
+		}
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"crypto/sha1" // #nosec G505 -- the BitTorrent infohash is defined as SHA-1
 	"encoding/hex"
 	"errors"
+	"math"
 	"strconv"
 )
 
@@ -90,11 +91,15 @@ func (d *bdec) digits(term byte, allowNeg bool) (int64, error) {
 // str reads a length-prefixed byte string.
 func (d *bdec) str() ([]byte, error) {
 	n, err := d.digits(':', false)
-	if err != nil || n > int64(len(d.b)-d.pos) {
+	if err != nil || n < 0 || n > math.MaxInt {
 		return nil, errBencode
 	}
-	s := d.b[d.pos : d.pos+int(n)]
-	d.pos += int(n)
+	length := int(n)
+	if length > len(d.b)-d.pos {
+		return nil, errBencode
+	}
+	s := d.b[d.pos : d.pos+length]
+	d.pos += length
 	return s, nil
 }
 

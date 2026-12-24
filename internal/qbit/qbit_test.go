@@ -1,6 +1,7 @@
 package qbit
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -522,5 +523,38 @@ func TestRenamerFailedAt(t *testing.T) {
 	r.wait(t, "unchanged")
 	if !r.FailedAt().IsZero() {
 		t.Fatalf("unchanged did not clear FailedAt: %v", r.FailedAt())
+	}
+}
+
+func TestLogTitleStripsControlChars(t *testing.T) {
+	f := newQB()
+	srv := httptest.NewServer(f)
+	t.Cleanup(srv.Close)
+
+	var buf bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&buf, nil))
+	res := make(chan string, 1)
+	r := NewRenamer(NewClient(Options{URL: srv.URL + "/"}), "sonarr", false, log, func(s string) { res <- s })
+	r.timing = timing{fast: 5 * time.Millisecond, slow: 10 * time.Millisecond, fastFor: time.Second, deadline: 500 * time.Millisecond, resend: 40 * time.Millisecond}
+	t.Cleanup(r.Close)
+
+	dirty := "Some.Series\r\nFAKE\x00\x1b"
+	r.Watch(Job{ReleaseID: 7, Infohash: hash, Title: dirty, Files: true})
+	select {
+	case got := <-res:
+		if got != "renamed" {
+			t.Fatalf("result %q, want renamed", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("no result")
+	}
+	f.check(t, dirty, "r2t-7/"+dirty+".mkv", "r2t-7/"+dirty+".srt")
+
+	line := buf.String()
+	if strings.Contains(line, `\r`) || strings.Contains(line, `\n`) || strings.Contains(line, `\x00`) || strings.Contains(line, `\x1b`) {
+		t.Fatalf("logged line retained control chars: %s", line)
+	}
+	if !strings.Contains(line, "title=Some.SeriesFAKE") {
+		t.Fatalf("logged line = %q, want sanitised title", line)
 	}
 }

@@ -3,8 +3,9 @@ package torznab
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -87,7 +88,8 @@ type Deps struct {
 type Server struct {
 	cfg     Config
 	d       Deps
-	keySum  [sha256.Size]byte
+	hashKey [sha256.Size]byte
+	keyMAC  []byte
 	log     *slog.Logger
 	metrics Metrics
 	dl      *downloader
@@ -108,7 +110,18 @@ func New(cfg Config, d Deps) *Server {
 		cfg.ShutdownGrace = ShutdownGrace
 	}
 	cfg.PublicURL = strings.TrimRight(cfg.PublicURL, "/")
-	s := &Server{cfg: cfg, d: d, keySum: sha256.Sum256([]byte(cfg.APIKey)), log: cfg.Logger, metrics: cfg.Metrics}
+	var hashKey [sha256.Size]byte
+	if _, err := rand.Read(hashKey[:]); err != nil {
+		panic(err)
+	}
+	s := &Server{
+		cfg:     cfg,
+		d:       d,
+		hashKey: hashKey,
+		keyMAC:  keyDigest(hashKey[:], cfg.APIKey),
+		log:     cfg.Logger,
+		metrics: cfg.Metrics,
+	}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
@@ -125,10 +138,15 @@ func (s *Server) Handler() http.Handler {
 	return mux
 }
 
-// keyOK compares the key in constant time. Hashing first hides the key's length too.
+func keyDigest(hashKey []byte, value string) []byte {
+	m := hmac.New(sha256.New, hashKey)
+	m.Write([]byte(value))
+	return m.Sum(nil)
+}
+
+// keyOK compares the key in constant time. Keyed HMAC-SHA256 hides the key's length too.
 func (s *Server) keyOK(got string) bool {
-	sum := sha256.Sum256([]byte(got))
-	return subtle.ConstantTimeCompare(sum[:], s.keySum[:]) == 1
+	return hmac.Equal(keyDigest(s.hashKey[:], got), s.keyMAC)
 }
 
 // queryMetric counts one /api request and records its function and result on the server span.
@@ -174,8 +192,10 @@ func (s *Server) handleAPI(w http.ResponseWriter, r *http.Request) {
 	case "caps":
 		s.queryMetric(r.Context(), label, "ok")
 		writeCaps(w, s.cfg.HasCatalogue)
-	case "search", "tvsearch":
-		s.handleSearch(w, r, t)
+	case "search":
+		s.handleSearch(w, r, "search")
+	case "tvsearch":
+		s.handleSearch(w, r, "tvsearch")
 	default:
 		s.queryMetric(r.Context(), label, "error")
 		writeError(w, errNoFunction, "No such function")

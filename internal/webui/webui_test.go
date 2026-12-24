@@ -162,7 +162,13 @@ func TestEveryPrivateRouteNeedsASession(t *testing.T) {
 
 func TestSignInAndOut(t *testing.T) {
 	e := setup(t)
-	for _, body := range []string{`{"api_key":""}`, `{"api_key":"wrong"}`, `{}`} {
+	for _, body := range []string{
+		`{"api_key":""}`,
+		`{"api_key":"wrong"}`,
+		`{"api_key":"` + strings.Repeat("X", len(apiKey)) + `"}`,
+		`{"api_key":"` + apiKey + `extra"}`,
+		`{}`,
+	} {
 		res, _ := e.do(t, "POST", "/ui/api/login", body)
 		if res.StatusCode != http.StatusUnauthorized || len(res.Cookies()) != 0 {
 			t.Fatalf("%s: %d, cookies %v", body, res.StatusCode, res.Cookies())

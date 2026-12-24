@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 )
@@ -170,8 +171,19 @@ func (w *watch) run(ctx context.Context) string {
 	return "renamed"
 }
 
+func sanitizeLogValue(s string) string {
+	s = strings.ReplaceAll(s, "\r", "")
+	s = strings.ReplaceAll(s, "\n", "")
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, s)
+}
+
 func (w *watch) end(result string) {
-	lvl, attrs := slog.LevelInfo, []any{"id", w.job.ReleaseID, "result", result, "title", w.job.Title, "ms", time.Since(w.start).Milliseconds()}
+	lvl, attrs := slog.LevelInfo, []any{"id", w.job.ReleaseID, "result", result, "title", sanitizeLogValue(w.job.Title), "ms", time.Since(w.start).Milliseconds()}
 	if result == "failed" || result == "absent" {
 		lvl = slog.LevelWarn
 		if w.lastErr != nil {
