@@ -47,10 +47,10 @@ function Links({ items, close }: { items: AppShellNavItem[]; close: () => void }
             onClick={close}
             aria-current={item.active ? "page" : undefined}
             className={cn(
-              "flex min-h-(--row-table) items-center gap-3 rounded-md px-3 py-1 font-medium wrap-anywhere focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-nav",
+              "flex min-h-(--row-table) items-center gap-3 rounded-md px-3 py-1 font-medium wrap-anywhere no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-on-nav",
               item.active
                 ? "bg-nav-selected font-semibold text-on-nav-selected"
-                : "hover:bg-on-nav/10",
+                : "text-on-nav hover:bg-on-nav/10",
             )}
           >
             {item.icon && (
@@ -92,7 +92,9 @@ export function AppShell({
 }: AppShellProps) {
   const [expanded, setExpanded] = React.useState(false);
   const menu = React.useRef<HTMLButtonElement>(null);
+  const mainRef = React.useRef<HTMLElement>(null);
   const navigation = React.useId();
+  const mainId = React.useId();
   const close = () => {
     if (!expanded) return;
     setExpanded(false);
@@ -101,9 +103,23 @@ export function AppShell({
   return (
     <div
       data-slot="app-shell"
-      className={cn("@container/shell h-dvh overflow-hidden bg-canvas text-md text-ink", className)}
+      className={cn(
+        "relative @container/shell h-dvh overflow-hidden bg-canvas text-md text-ink",
+        className,
+      )}
       {...props}
     >
+      <a
+        href={`#${mainId}`}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          mainRef.current?.focus();
+        }}
+        className="sr-only focus:not-sr-only focus:absolute focus:top-3 focus:left-3 focus:z-50 focus:inline-flex focus:min-h-(--row-table) focus:items-center focus:rounded-md focus:border focus:border-strong focus:bg-canvas focus:px-3 focus:py-1 focus:text-sm focus:font-semibold focus:text-ink focus:no-underline focus:shadow-sm focus:outline-2 focus:outline-offset-2 focus:outline-ring @4xl/shell:focus:outline-nav-selected"
+      >
+        Skip to main content
+      </a>
       <div className="grid h-full grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto_minmax(0,1fr)] @4xl/shell:grid-cols-[15.25rem_minmax(0,1fr)] @4xl/shell:grid-rows-[auto_minmax(0,1fr)]">
         <header className="flex min-h-13 items-center gap-3 border-b border-border px-4 py-1 text-ink-muted @4xl/shell:col-start-2 @4xl/shell:px-[3cqw]">
           <button
@@ -136,6 +152,7 @@ export function AppShell({
         </header>
         <aside
           id={navigation}
+          data-surface="nav"
           onKeyDown={(event) => {
             if (event.key === "Escape" && !event.defaultPrevented) close();
           }}
@@ -172,9 +189,14 @@ export function AppShell({
             </div>
           )}
         </aside>
-        <div className="row-start-3 flex min-h-0 flex-col overflow-y-auto @4xl/shell:col-start-2 @4xl/shell:row-start-2">
+        <main
+          ref={mainRef}
+          id={mainId}
+          tabIndex={-1}
+          className="row-start-3 flex min-h-0 flex-col overflow-y-auto focus:outline-none @4xl/shell:col-start-2 @4xl/shell:row-start-2"
+        >
           {(title || actions) && (
-            <div className="flex flex-wrap items-center gap-2 px-4 pt-3 @4xl/shell:px-[3cqw]">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 px-4 pt-3 @4xl/shell:px-[3cqw]">
               {title && (
                 <h1 className="text-[clamp(1.75rem,3cqw,2.375rem)] leading-[1.15] font-bold tracking-tight wrap-anywhere">
                   {title}
@@ -193,11 +215,11 @@ export function AppShell({
               {subheader}
             </div>
           )}
-          <main className="min-h-32 flex-1 overflow-y-auto px-4 py-3 @4xl/shell:px-[3cqw]">
+          <div className="min-h-32 flex-1 overflow-y-auto px-4 py-3 @4xl/shell:px-[3cqw]">
             {children}
-          </main>
+          </div>
           {bulkBar}
-        </div>
+        </main>
       </div>
     </div>
   );
@@ -222,7 +244,7 @@ export function BulkActionBar({
     <div
       data-slot="bulk-action-bar"
       className={cn(
-        "flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-hover px-4 py-3 text-md text-ink @4xl/shell:px-[3cqw]",
+        "flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 border-t border-border bg-hover px-4 py-3 text-md text-ink @4xl/shell:px-[3cqw]",
         className,
       )}
       {...props}

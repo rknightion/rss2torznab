@@ -4,19 +4,19 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-base font-semibold transition-shadow outline-hidden select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-busy:pointer-events-none disabled:not-aria-busy:pointer-events-none disabled:not-aria-busy:border-border disabled:not-aria-busy:bg-hover disabled:not-aria-busy:text-ink-faint disabled:not-aria-busy:shadow-none data-disabled:not-aria-busy:pointer-events-none data-disabled:not-aria-busy:border-border data-disabled:not-aria-busy:bg-hover data-disabled:not-aria-busy:text-ink-faint data-disabled:not-aria-busy:shadow-none aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-md border border-transparent bg-clip-padding text-base font-semibold transition-shadow outline-hidden select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring aria-busy:pointer-events-none disabled:not-aria-busy:pointer-events-none disabled:not-aria-busy:border-border disabled:not-aria-busy:bg-hover disabled:not-aria-busy:text-ink-faint disabled:not-aria-busy:shadow-none data-disabled:not-aria-busy:pointer-events-none data-disabled:not-aria-busy:border-border data-disabled:not-aria-busy:bg-hover data-disabled:not-aria-busy:text-ink-faint data-disabled:not-aria-busy:shadow-none aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
         default:
-          "border-on-action bg-action font-bold text-on-action shadow-[inset_0_1px_0_color-mix(in_srgb,var(--color-fg-on-nav)_45%,transparent),inset_0_-2px_0_color-mix(in_srgb,currentColor_16%,transparent),0_1px_2px_color-mix(in_srgb,currentColor_12%,transparent)] hover:underline hover:underline-offset-4 active:shadow-none",
+          "border-action-edge bg-action font-bold text-on-action shadow-[inset_0_1px_0_color-mix(in_srgb,var(--color-fg-on-nav)_45%,transparent),inset_0_-2px_0_color-mix(in_srgb,currentColor_16%,transparent),0_1px_2px_color-mix(in_srgb,currentColor_12%,transparent)] hover:underline hover:underline-offset-4 active:shadow-none",
         outline:
           "border-strong bg-background text-foreground hover:bg-hover aria-expanded:bg-selected",
         secondary:
           "bg-secondary text-secondary-foreground hover:bg-selected aria-expanded:bg-selected",
         ghost: "text-foreground hover:bg-hover aria-expanded:bg-selected",
         destructive:
-          "bg-destructive text-primary-foreground hover:underline hover:underline-offset-4",
+          "border-action-destructive-edge bg-action-destructive text-on-action-destructive hover:underline hover:underline-offset-4",
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {

@@ -114,10 +114,14 @@ export function Cell({ className, ...props }: React.ComponentProps<"td">) {
   return <TableCell className={cn("truncate py-1 first:pl-6 last:pr-6", className)} {...props} />
 }
 
-/** The identifier cell's link: ink-coloured, underlined on hover and focus. */
+/** The identifier cell's link: ink-coloured, underlined on hover and outlined on keyboard focus. */
 export function IdLink({ href, children, title }: { href: string; children: React.ReactNode; title?: string }) {
   return (
-    <a href={href} title={title} className="font-mono text-sm font-medium text-ink outline-none hover:underline focus-visible:underline">
+    <a
+      href={href}
+      title={title}
+      className="block w-fit max-w-full truncate rounded-sm font-mono text-sm font-medium text-ink outline-hidden hover:underline focus-visible:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring"
+    >
       {children}
     </a>
   )

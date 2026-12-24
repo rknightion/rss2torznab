@@ -24,11 +24,27 @@ const FIELDS = [
   { name: "ep", label: "Episode", width: "w-28", hint: "3 or 11/29" },
 ]
 
+function readFields(params: URLSearchParams): Record<string, string> {
+  return Object.fromEntries(FIELDS.map((f) => [f.name, params.get(f.name) ?? ""]))
+}
+
 /** Runs the query a Torznab client would, against the same code, and shows what it would be given. */
 export function SearchPage({ params, now }: { params: URLSearchParams; now: number }) {
   const ran = params.has("t")
   const page = parsePage(params.get("page"))
   const cat = params.get("cat") ?? ""
+  const paramsKey = params.toString()
+  const [prevParamsKey, setPrevParamsKey] = React.useState(paramsKey)
+  const [fn, setFn] = React.useState(() => params.get("t") ?? "tvsearch")
+  const [fields, setFields] = React.useState(() => readFields(params))
+  const [catValue, setCatValue] = React.useState(cat)
+  if (paramsKey !== prevParamsKey) {
+    setPrevParamsKey(paramsKey)
+    setFn(params.get("t") ?? "tvsearch")
+    setFields(readFields(params))
+    setCatValue(cat)
+  }
+
   const query = new URLSearchParams(params)
   query.delete("page")
   query.set("offset", String((page - 1) * 100))
@@ -47,10 +63,10 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
 
   const submit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault()
-    const form = new FormData(e.currentTarget)
-    const values: Record<string, string> = {}
-    for (const [k, v] of form) values[k] = String(v).trim()
-    const to = link("search", values)
+    const trimmed: Record<string, string> = {}
+    for (const f of FIELDS) trimmed[f.name] = (fields[f.name] ?? "").trim()
+    setFields(trimmed)
+    const to = link("search", { t: fn, ...trimmed, cat: catValue })
     if (to === window.location.hash) res.reload()
     else navigate(to)
   }
@@ -60,11 +76,10 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
       <span role="status" className="sr-only">
         {liveSummary}
       </span>
-      {/* Remounted when the address changes, so Back restores what was typed. */}
-      <form key={params.toString()} onSubmit={submit} className="flex flex-wrap items-end gap-3 border-b border-border bg-surface px-6 py-3">
+      <form onSubmit={submit} className="flex flex-wrap items-end gap-3 border-b border-border bg-surface px-6 py-3">
         <div className="flex flex-col gap-2">
           <Label htmlFor="search-t">Function</Label>
-          <NativeSelect id="search-t" name="t" className="w-32" defaultValue={params.get("t") ?? "tvsearch"}>
+          <NativeSelect id="search-t" name="t" className="w-32" value={fn} onChange={(e) => setFn(e.target.value)}>
             <NativeSelectOption value="tvsearch">tvsearch</NativeSelectOption>
             <NativeSelectOption value="search">search</NativeSelectOption>
           </NativeSelect>
@@ -72,12 +87,19 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
         {FIELDS.map((f) => (
           <div key={f.name} className={`flex flex-col gap-2 ${f.width}`}>
             <Label htmlFor={`search-${f.name}`}>{f.label}</Label>
-            <Input id={`search-${f.name}`} name={f.name} className="font-mono text-xs" placeholder={f.hint} defaultValue={params.get(f.name) ?? ""} />
+            <Input
+              id={`search-${f.name}`}
+              name={f.name}
+              className="font-mono text-xs"
+              placeholder={f.hint}
+              value={fields[f.name] ?? ""}
+              onChange={(e) => setFields((prev) => ({ ...prev, [f.name]: e.target.value }))}
+            />
           </div>
         ))}
         <div className="flex flex-col gap-2">
           <Label htmlFor="search-cat">Category</Label>
-          <NativeSelect id="search-cat" name="cat" className="w-36" defaultValue={cat}>
+          <NativeSelect id="search-cat" name="cat" className="w-36" value={catValue} onChange={(e) => setCatValue(e.target.value)}>
             {CATEGORIES.map(([value, label]) => (
               <NativeSelectOption key={value} value={value}>
                 {label}
