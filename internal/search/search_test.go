@@ -598,6 +598,7 @@ func TestIDMatchEchoesSeriesTitleAndType(t *testing.T) {
 				t.Fatalf("rss titles = %v", gotTitles)
 			}
 		})
+	}
 }
 
 func TestSearchPreservesInternalFlag(t *testing.T) {
