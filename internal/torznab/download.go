@@ -25,8 +25,9 @@ const (
 	// request meets the gate's block and gets the exact remaining time.
 	pushbackRetry = 30 * time.Minute
 	// refusedFor is how long a release the site refused is answered without asking the site again.
-	refusedFor = time.Hour
-	cacheMax   = 128
+	refusedFor    = time.Hour
+	cacheMax      = 128
+	cacheMaxBytes = 64 << 20
 )
 
 type cached struct {
@@ -45,24 +46,45 @@ type outcome struct {
 }
 
 type downloader struct {
-	s     *Server
-	group singleflight.Group
-	mu    sync.Mutex
-	cache map[int64]cached // validated torrent bytes, in memory only
+	s          *Server
+	group      singleflight.Group
+	mu         sync.Mutex
+	cache      map[int64]cached // validated torrent bytes, in memory only
+	cacheBytes int
+	maxEntries int
+	maxBytes   int
 	// refused holds the releases the site refused, until the time each may be asked for again.
 	refused map[int64]time.Time
 }
 
 func newDownloader(s *Server) *downloader {
-	return &downloader{s: s, cache: map[int64]cached{}, refused: map[int64]time.Time{}}
+	return &downloader{
+		s:          s,
+		cache:      map[int64]cached{},
+		maxEntries: cacheMax,
+		maxBytes:   cacheMaxBytes,
+		refused:    map[int64]time.Time{},
+	}
+}
+
+func (d *downloader) removeLocked(id int64) {
+	c, ok := d.cache[id]
+	if !ok {
+		return
+	}
+	d.cacheBytes -= len(c.body)
+	delete(d.cache, id)
 }
 
 func (d *downloader) cached(id int64) (cached, bool) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	c, ok := d.cache[id]
-	if !ok || !d.s.cfg.Now().Before(c.exp) {
-		delete(d.cache, id)
+	if !ok {
+		return cached{}, false
+	}
+	if !d.s.cfg.Now().Before(c.exp) {
+		d.removeLocked(id)
 		return cached{}, false
 	}
 	return c, true
@@ -91,20 +113,27 @@ func (d *downloader) put(id int64, body []byte, hash string) {
 	defer d.mu.Unlock()
 	for k, c := range d.cache {
 		if !now.Before(c.exp) {
-			delete(d.cache, k)
+			d.removeLocked(k)
 		}
 	}
-	for len(d.cache) >= cacheMax {
+	if d.maxEntries <= 0 || len(body) > d.maxBytes {
+		d.removeLocked(id)
+		return
+	}
+	d.removeLocked(id)
+	for len(d.cache) > 0 && (len(d.cache) >= d.maxEntries || d.cacheBytes+len(body) > d.maxBytes) {
 		var oldest int64
 		var when time.Time
+		first := true
 		for k, c := range d.cache {
-			if when.IsZero() || c.exp.Before(when) {
-				oldest, when = k, c.exp
+			if first || c.exp.Before(when) || (c.exp.Equal(when) && k < oldest) {
+				oldest, when, first = k, c.exp, false
 			}
 		}
-		delete(d.cache, oldest)
+		d.removeLocked(oldest)
 	}
 	d.cache[id] = cached{body: body, hash: hash, exp: now.Add(d.s.cfg.CacheTTL)}
+	d.cacheBytes += len(body)
 }
 
 func (s *Server) handleDownload(w http.ResponseWriter, r *http.Request) {
