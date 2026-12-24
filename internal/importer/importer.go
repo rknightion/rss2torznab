@@ -448,6 +448,7 @@ func (im *Importer) Import(ctx context.Context, path string, o Options) (Result,
 	var pending []model.Release
 	var rejects []reject
 	precomputed := map[int64]model.Keys{}
+	seenInBatch := map[int64]bool{}
 	var rows, batchNo, lastLine int
 	lastLine = resume
 	flush := func() error {
@@ -486,6 +487,7 @@ func (im *Importer) Import(ctx context.Context, path string, o Options) (Result,
 		res.Filled += st.Filled
 		pending, rejects, rows = nil, nil, 0
 		clear(precomputed)
+		clear(seenInBatch)
 		batchNo++
 		if im.afterBatch != nil {
 			return im.afterBatch(batchNo)
@@ -513,10 +515,14 @@ func (im *Importer) Import(ctx context.Context, path string, o Options) (Result,
 		if rw.err != nil {
 			rejects = append(rejects, reject{Line: rw.line, Reason: rw.err.Error()})
 		} else {
+			firstInBatch := !seenInBatch[rel.TorrentID]
+			seenInBatch[rel.TorrentID] = true
 			if matcher != nil && rel.TVDBID == nil {
 				k := im.keys(rel)
 				matcher.Annotate(&rel, k)
-				precomputed[rel.TorrentID] = k
+				if firstInBatch {
+					precomputed[rel.TorrentID] = k
+				}
 			}
 			pending = append(pending, rel)
 		}
