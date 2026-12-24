@@ -2,6 +2,7 @@
 tier: guarded
 gate: just check && just semconv-check
 ci-required: ci-success, pr-metadata-success
+ci-budget: 6m
 grafana-stack: none
 tracker: github
 landing: pr
