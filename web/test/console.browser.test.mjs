@@ -84,3 +84,79 @@ test("Shift+Tab scrolls a row control clear of the sticky header", { timeout: 30
   assert.ok(control.y >= header.y + header.height, "focused download is covered by the sticky header")
   assert.ok(control.y + control.height <= viewport.y + viewport.height, "focused download is cut off at the bottom")
 })
+
+async function pressEnter(page, control) {
+  await control.focus()
+  await page.keyboard.press("Enter")
+}
+
+test("Search pagination keeps focus through loading and page boundaries", { timeout: 30_000 }, async (t) => {
+  let finishLastPage
+  const lastPage = new Promise((resolve) => { finishLastPage = resolve })
+  let failNextPage = false
+  const { page, go } = await consolePage(t, async (route, url) => {
+    const offset = Number(url.searchParams.get("offset"))
+    if (offset === 200) await lastPage
+    if (failNextPage) return route.fulfill({ status: 500, json: { error: "Search failed" } })
+    return route.fulfill({ json: {
+      offset, total: 201, page_size: 100,
+      items: [{ ...release, id: offset + 1, title: `Result at ${offset}`, guid: `urn:sample:${offset}` }],
+    } })
+  })
+  const next = page.getByRole("button", { name: "Next", exact: true })
+  const previous = page.getByRole("button", { name: "Previous", exact: true })
+  await go("search?t=tvsearch&page=2")
+  await page.getByRole("link", { name: "Result at 100", exact: true }).waitFor()
+  await pressEnter(page, next)
+  try {
+    await page.getByRole("status", { name: "Loading", exact: true }).waitFor()
+    const focusedButton = await page.evaluate(() => document.activeElement.closest("button")?.textContent.trim() ?? document.activeElement.tagName)
+    assert.equal(focusedButton, "Next", "Search pagination lost focus while loading")
+  } finally {
+    finishLastPage()
+  }
+  await page.getByRole("link", { name: "Result at 200", exact: true }).waitFor()
+  assert.equal(await next.evaluate((button) => button === document.activeElement), true, "Next lost focus at the last page")
+  assert.equal(await next.getAttribute("aria-disabled"), "true")
+  await page.keyboard.press("Enter")
+  assert.equal(new URL(page.url()).hash, "#/search?t=tvsearch&page=3")
+
+  await pressEnter(page, previous)
+  await page.getByRole("link", { name: "Result at 100", exact: true }).waitFor()
+  await page.keyboard.press("Enter")
+  await page.getByRole("link", { name: "Result at 0", exact: true }).waitFor()
+  assert.equal(await previous.evaluate((button) => button === document.activeElement), true, "Previous lost focus at the first page")
+  assert.equal(await previous.getAttribute("aria-disabled"), "true")
+
+  failNextPage = true
+  await pressEnter(page, next)
+  await page.getByRole("alert").filter({ hasText: "Search failed" }).waitFor()
+  assert.equal(await page.getByRole("main").evaluate((main) => main === document.activeElement), true, "a failed page load lost focus")
+})
+
+test("Releases returns focus after dismissing a download alert", { timeout: 30_000 }, async (t) => {
+  const { page, go } = await consolePage(t, (route, url) => url.pathname.endsWith("/torrent")
+    ? route.fulfill({ status: 429, json: { error: "Busy" } })
+    : route.fulfill({ json: { items: [release], total: 1, page_size: 100 } }))
+  await go("releases")
+  await pressEnter(page, page.getByRole("button", { name: `Download torrent for ${release.title}` }))
+  const dismiss = page.getByRole("button", { name: "Dismiss", exact: true })
+  await pressEnter(page, dismiss)
+  await dismiss.waitFor({ state: "detached" })
+  assert.equal(await page.getByRole("main").evaluate((main) => main === document.activeElement), true, "dismissal lost focus")
+})
+
+for (const [query, label] of [["tvdb=1", "Clear series Sample series"], ["q=empty", "Clear filters"]]) {
+  test(`Releases returns focus to Search titles after ${label}`, { timeout: 30_000 }, async (t) => {
+    const { page, go } = await consolePage(t, (route, url) => {
+      const items = url.searchParams.has("q") ? [] : [release]
+      return route.fulfill({ json: { items, total: items.length, page_size: 100, series: "Sample series" } })
+    })
+    await go(`releases?${query}`)
+    const reset = page.getByRole("button", { name: label, exact: true })
+    await pressEnter(page, reset)
+    await reset.waitFor({ state: "detached" })
+    const input = page.getByRole("searchbox", { name: "Search titles" })
+    assert.equal(await input.evaluate((el) => el === document.activeElement), true, `${label} lost focus`)
+  })
+}
