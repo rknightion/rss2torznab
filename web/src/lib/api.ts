@@ -39,6 +39,8 @@ export interface Release {
   source: string
   tvdb_id: number | null
   series: string
+  freeleech: boolean | null
+  double_upload: boolean | null
   status: Verdict
 }
 
@@ -100,6 +102,8 @@ export interface SearchPage {
     published_at: string | null
     tvdb_id: number | null
     internal: boolean | null
+    freeleech: boolean | null
+    double_upload: boolean | null
   }[]
   total: number
   offset: number

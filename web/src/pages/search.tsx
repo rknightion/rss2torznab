@@ -10,6 +10,7 @@ import { clampedPageLink, link, parsePage, withParams } from "@/lib/route"
 import { useTorrentDownloads } from "@/lib/torrent"
 import { navigate } from "@/lib/use-route"
 import { Cell, DataTable, Failed, freshness, IdLink, Loading, Message, Pager, Row, TimeCell } from "@/parts/parts"
+import { ReleaseFlags } from "@/parts/release-flags"
 import { TORRENT_COLUMN, TorrentDownloadCell, TorrentDownloadFeedback } from "@/parts/torrent-download"
 
 const CATEGORIES = [
@@ -164,7 +165,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
                     <IdLink href={href} title={it.guid}>
                       {it.title}
                     </IdLink>
-                    {it.internal ? <span className="shrink-0 rounded-sm bg-info-soft px-1.5 text-xs text-info">Internal</span> : null}
+                    <ReleaseFlags flags={it} />
                   </div>
                 </Cell>
                 <Cell>{it.form}</Cell>

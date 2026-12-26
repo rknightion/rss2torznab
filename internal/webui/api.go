@@ -127,23 +127,26 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 type releaseView struct {
-	ID          int64      `json:"id"`
-	Title       string     `json:"title"` // the first form, or the raw title
-	RawTitle    string     `json:"raw_title"`
-	Type        string     `json:"type"`
-	Category    string     `json:"category"`
-	SizeBytes   int64      `json:"size_bytes"`
-	PublishedAt *time.Time `json:"published_at"`
-	Source      string     `json:"source"`
-	TVDBID      *int64     `json:"tvdb_id"`
-	Series      string     `json:"series"`
-	Verdict     verdict    `json:"status"`
+	ID           int64      `json:"id"`
+	Title        string     `json:"title"` // the first form, or the raw title
+	RawTitle     string     `json:"raw_title"`
+	Type         string     `json:"type"`
+	Category     string     `json:"category"`
+	SizeBytes    int64      `json:"size_bytes"`
+	PublishedAt  *time.Time `json:"published_at"`
+	Source       string     `json:"source"`
+	TVDBID       *int64     `json:"tvdb_id"`
+	Series       string     `json:"series"`
+	Freeleech    *bool      `json:"freeleech"`
+	DoubleUpload *bool      `json:"double_upload"`
+	Verdict      verdict    `json:"status"`
 }
 
 func (s *Server) releaseView(h store.Hit) releaseView {
 	r := h.Release
 	v := releaseView{ID: r.TorrentID, Title: r.RawTitle, RawTitle: r.RawTitle, Type: r.Type, Category: r.CategoryName, SizeBytes: r.SizeBytes,
-		PublishedAt: when(r.PublishedAt), Source: r.Source, TVDBID: r.TVDBID, Verdict: releaseVerdict(h, s.serving)}
+		PublishedAt: when(r.PublishedAt), Source: r.Source, TVDBID: r.TVDBID, Freeleech: r.Freeleech, DoubleUpload: r.DoubleUpload,
+		Verdict: releaseVerdict(h, s.serving)}
 	if f := s.forms(h); len(f) > 0 {
 		v.Title = f[0].Title
 	}
@@ -325,15 +328,17 @@ func (s *Server) handleTorrent(w http.ResponseWriter, r *http.Request) {
 }
 
 type searchItem struct {
-	ID          int64      `json:"id"`
-	Title       string     `json:"title"`
-	Form        string     `json:"form"`
-	GUID        string     `json:"guid"`
-	Category    int        `json:"category"`
-	SizeBytes   int64      `json:"size_bytes"`
-	PublishedAt *time.Time `json:"published_at"`
-	TVDBID      *int64     `json:"tvdb_id"`
-	Internal    *bool      `json:"internal"`
+	ID           int64      `json:"id"`
+	Title        string     `json:"title"`
+	Form         string     `json:"form"`
+	GUID         string     `json:"guid"`
+	Category     int        `json:"category"`
+	SizeBytes    int64      `json:"size_bytes"`
+	PublishedAt  *time.Time `json:"published_at"`
+	TVDBID       *int64     `json:"tvdb_id"`
+	Internal     *bool      `json:"internal"`
+	Freeleech    *bool      `json:"freeleech"`
+	DoubleUpload *bool      `json:"double_upload"`
 }
 
 func searchParamHelp(param string) string {
@@ -388,7 +393,8 @@ func (s *Server) searchItem(it search.Item) searchItem {
 		form = "raw"
 	}
 	return searchItem{ID: it.Release.TorrentID, Title: it.Title, Form: form, GUID: it.GUID(), Category: cat,
-		SizeBytes: it.Release.SizeBytes, PublishedAt: when(it.Release.PublishedAt), TVDBID: it.Release.TVDBID, Internal: it.Release.Internal}
+		SizeBytes: it.Release.SizeBytes, PublishedAt: when(it.Release.PublishedAt), TVDBID: it.Release.TVDBID,
+		Internal: it.Release.Internal, Freeleech: it.Release.Freeleech, DoubleUpload: it.Release.DoubleUpload}
 }
 
 type seriesView struct {
