@@ -404,6 +404,28 @@ func TestSearchReturnsWhatTorznabWould(t *testing.T) {
 	}
 }
 
+func TestSearchValidationNamesFieldAndFormat(t *testing.T) {
+	e := setup(t)
+	e.signIn(t)
+	for _, tc := range []struct {
+		param, field, format string
+	}{
+		{"tvdbid=x", "TVDB id", "whole number"},
+		{"ep=x", "Episode", "MM/DD"},
+	} {
+		res, body := e.do(t, "GET", "/ui/api/search?t=tvsearch&"+tc.param, "")
+		var reply struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(body), &reply); err != nil {
+			t.Fatalf("%s: %v", tc.param, err)
+		}
+		if res.StatusCode != http.StatusBadRequest || !strings.Contains(reply.Error, tc.field) || !strings.Contains(reply.Error, tc.format) {
+			t.Errorf("%s: %d %q, want HTTP 400 naming %s and %s", tc.param, res.StatusCode, reply.Error, tc.field, tc.format)
+		}
+	}
+}
+
 func TestDownloadGoesThroughTheProxy(t *testing.T) {
 	e := setup(t)
 	e.signIn(t)
