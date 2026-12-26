@@ -175,6 +175,18 @@ func lookup(ctx context.Context, tx *sql.Tx, id int64) (*existing, error) {
 	return &e, err
 }
 
+func hasCatalogueTx(ctx context.Context, tx *sql.Tx) (bool, error) {
+	var one int
+	err := tx.QueryRowContext(ctx, `SELECT 1 FROM catalogue LIMIT 1`).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // lookupCatalogueTMDB returns the single TVDB id mapped to tmdbID in the stored catalogue.
 // mapped is true only when exactly one series carries tmdbID. hasCatalogue reports whether
 // the stored catalogue holds any series at all.
@@ -205,20 +217,17 @@ func lookupCatalogueTMDB(ctx context.Context, tx *sql.Tx, tmdbID int64) (tvdbID 
 	if len(ids) > 1 {
 		return 0, false, true, nil
 	}
-	var one int
-	err = tx.QueryRowContext(ctx, `SELECT 1 FROM catalogue LIMIT 1`).Scan(&one)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, false, false, nil
-	}
+	hasCatalogue, err = hasCatalogueTx(ctx, tx)
 	if err != nil {
 		return 0, false, false, err
 	}
-	return 0, false, true, nil
+	return 0, false, hasCatalogue, nil
 }
 
 // UpsertFeedItems stores feed items in one transaction. Feed data wins over imported data, but a
 // TVDB id from import (or a unique TMDB match in the stored catalogue), infohash and snapshot already
-// held are kept. Seeing a release again clears gone_at.
+// held are kept. On an unmatched rename when a catalogue is stored, a stale catalogue-sourced
+// TVDB id is cleared. Seeing a release again clears gone_at.
 func (s *Store) UpsertFeedItems(ctx context.Context, rs []model.Release, keys KeysFunc) (UpsertStats, error) {
 	var st UpsertStats
 	tx, err := s.w.BeginTx(ctx, nil)
@@ -256,38 +265,42 @@ func (s *Store) UpsertFeedItems(ctx context.Context, rs []model.Release, keys Ke
 					// No stored catalogue yet; preserve the existing TMDB-resolved id over a name match.
 				case r.TVDBID != nil:
 					tvdbClause, tvdbArgs = ", tvdb_id = ?, tvdb_source = ?", []any{*r.TVDBID, r.TVDBSource}
+				case e.rawTitle != r.RawTitle && e.tvdbSource == model.TVDBSourceCatalogue:
+					tvdbClause = ", tvdb_id = NULL, tvdb_source = ''"
 				}
 			case r.TVDBID != nil:
 				tvdbClause, tvdbArgs = ", tvdb_id = ?, tvdb_source = ?", []any{*r.TVDBID, r.TVDBSource}
+			case e.rawTitle != r.RawTitle && e.tvdbSource == model.TVDBSourceCatalogue:
+				hasCatalogue, err := hasCatalogueTx(ctx, tx)
+				if err != nil {
+					return st, fmt.Errorf("upsert feed %d: %w", r.TorrentID, err)
+				}
+				if hasCatalogue {
+					tvdbClause = ", tvdb_id = NULL, tvdb_source = ''"
+				}
 			}
 		}
+		sourceClause := ""
+		args := []any{r.RawTitle, intArg(r.CategoryID), r.CategoryName, r.Type, r.SizeBytes, r.Uploader, r.PublishedAt.Unix(),
+			r.InfoURL, boolArg(r.Freeleech), boolArg(r.DoubleUpload)}
 		switch {
 		case e.source == "import":
-			args := []any{r.RawTitle, intArg(r.CategoryID), r.CategoryName, r.Type, r.SizeBytes, r.Uploader, r.PublishedAt.Unix(),
-				r.InfoURL, boolArg(r.Freeleech), boolArg(r.DoubleUpload), r.Source, r.LastSeenAt.Unix()}
-			args = append(args, tvdbArgs...)
-			args = append(args, keyArgs(k)...)
-			args = append(args, r.TorrentID)
-			// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
-			_, err = tx.ExecContext(ctx, `UPDATE releases SET raw_title = ?, category_id = ?, category_name = ?, type = ?,
- size_bytes = ?, uploader = ?, published_at = ?, info_url = ?, freeleech = ?, double_upload = ?, source = ?,
- last_seen_at = ?, seen_count = seen_count + 1, gone_at = NULL`+tvdbClause+`, `+keySet+` WHERE torrent_id = ?`, args...)
+			sourceClause = ", source = ?"
+			args = append(args, r.Source)
 			st.Merged++
 		case e.rawTitle != r.RawTitle:
-			args := []any{r.RawTitle, r.LastSeenAt.Unix()}
-			args = append(args, tvdbArgs...)
-			args = append(args, keyArgs(k)...)
-			args = append(args, r.TorrentID)
-			// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
-			_, err = tx.ExecContext(ctx, `UPDATE releases SET raw_title = ?, last_seen_at = ?, seen_count = seen_count + 1, gone_at = NULL`+tvdbClause+`, `+keySet+` WHERE torrent_id = ?`, args...)
 			st.Renamed++
 		default:
-			args := append([]any{r.LastSeenAt.Unix()}, tvdbArgs...)
-			args = append(args, r.TorrentID)
-			// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
-			_, err = tx.ExecContext(ctx, `UPDATE releases SET last_seen_at = ?, seen_count = seen_count + 1, gone_at = NULL`+tvdbClause+` WHERE torrent_id = ?`, args...)
 			st.Seen++
 		}
+		args = append(args, r.LastSeenAt.Unix())
+		args = append(args, tvdbArgs...)
+		args = append(args, keyArgs(k)...)
+		args = append(args, r.TorrentID)
+		// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
+		_, err = tx.ExecContext(ctx, `UPDATE releases SET raw_title = ?, category_id = ?, category_name = ?, type = ?,
+ size_bytes = ?, uploader = ?, published_at = ?, info_url = ?, freeleech = ?, double_upload = ?`+sourceClause+`,
+ last_seen_at = ?, seen_count = seen_count + 1, gone_at = NULL`+tvdbClause+`, `+keySet+` WHERE torrent_id = ?`, args...)
 		if err != nil {
 			return st, fmt.Errorf("upsert feed %d: %w", r.TorrentID, err)
 		}
