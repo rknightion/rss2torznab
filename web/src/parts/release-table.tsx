@@ -25,7 +25,7 @@ export function ReleaseTable({
   now: number
   fill?: boolean
   busyIds?: ReadonlySet<number>
-  onDownload?: (id: number) => void
+  onDownload?: (id: number, title: string) => void
 }) {
   const columns = onDownload ? [...COLUMNS, TORRENT_COLUMN] : COLUMNS
   return (

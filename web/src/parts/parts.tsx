@@ -27,7 +27,17 @@ export function freshness(at: number | undefined, refreshing: boolean): string {
 }
 
 /** Search box. It reports a value once typing pauses. */
-export function SearchField({ value, onSearch, label }: { value: string; onSearch: (v: string) => void; label: string }) {
+export function SearchField({
+  value,
+  onSearch,
+  label,
+  inputRef,
+}: {
+  value: string
+  onSearch: (v: string) => void
+  label: string
+  inputRef?: React.Ref<HTMLInputElement>
+}) {
   const [text, setText] = React.useState(value)
   const latest = React.useRef(onSearch)
   React.useEffect(() => {
@@ -43,6 +53,7 @@ export function SearchField({ value, onSearch, label }: { value: string; onSearc
     <div className="relative w-64">
       <MagnifyingGlassIcon aria-hidden className="absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-ink-faint" />
       <Input
+        ref={inputRef}
         type="search"
         aria-label={label}
         maxLength={200}
@@ -76,7 +87,8 @@ export function DataTable({ columns, fill, minWidth, children }: { columns: Colu
       aria-label={fill ? "Results" : undefined}
       className={cn(
         "**:data-[slot=table-container]:overflow-visible",
-        fill ? "min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" : "overflow-x-auto"
+        // Reserve the same space as the h-8 sticky header when scrolling a control into view.
+        fill ? "min-h-0 flex-1 overflow-auto scroll-pt-8 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" : "overflow-x-auto"
       )}
     >
       <Table className={cn("table-fixed", minWidth ?? "min-w-[860px]")}>
@@ -200,21 +212,40 @@ export function Loading({ rows = 8 }: { rows?: number }) {
   )
 }
 
+/** Return focus to the view if an update removes the pager altogether. */
+function focusMainOnPagerRemoval(nav: HTMLElement | null) {
+  if (!nav) return
+  return () => {
+    if (nav.contains(document.activeElement)) nav.closest("main")?.focus()
+  }
+}
+
 /** Paging, shown only when there is more than one page. */
-export function Pager({ page, pageSize, total, href }: { page: number; pageSize: number; total: number; href: (page: number) => string }) {
+export function Pager({
+  page,
+  pageSize,
+  total,
+  href,
+  loading = false,
+}: {
+  page: number
+  pageSize: number
+  total: number
+  href: (page: number) => string
+  loading?: boolean
+}) {
   if (total <= pageSize) return null
   const first = (page - 1) * pageSize + 1
   const last = Math.min(total, page * pageSize)
+  const range = first <= total ? `Showing ${count(first)}–${count(last)} of ${count(total)}` : `Past the last of ${count(total)}`
   return (
-    <nav aria-label="Pages" className="flex items-center gap-3 border-t border-border bg-surface px-6 py-2">
-      <span className="font-mono text-xs text-ink-muted tabular-nums">
-        {first <= total ? `Showing ${count(first)}–${count(last)} of ${count(total)}` : `Past the last of ${count(total)}`}
-      </span>
+    <nav ref={focusMainOnPagerRemoval} aria-label="Pages" className="flex items-center gap-3 border-t border-border bg-surface px-6 py-2">
+      <span className="font-mono text-xs text-ink-muted tabular-nums">{loading ? "Loading page…" : range}</span>
       <div className="ml-auto flex gap-2">
-        <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => (window.location.hash = href(page - 1))}>
+        <Button variant="outline" size="sm" disabled={loading || page <= 1} focusableWhenDisabled onClick={() => (window.location.hash = href(page - 1))}>
           Previous
         </Button>
-        <Button variant="outline" size="sm" disabled={last >= total} onClick={() => (window.location.hash = href(page + 1))}>
+        <Button variant="outline" size="sm" disabled={loading || last >= total} focusableWhenDisabled onClick={() => (window.location.hash = href(page + 1))}>
           Next
         </Button>
       </div>

@@ -28,9 +28,14 @@ export function saveBlob(blob: Blob, filename: string) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
 }
 
+export interface TorrentDownloadError {
+  title: string
+  message: string
+}
+
 export interface TorrentDownloadState {
   busyIds: ReadonlySet<number>
-  error: string
+  errors: ReadonlyMap<number, TorrentDownloadError>
 }
 
 export interface TorrentDownloadOutcome {
@@ -47,17 +52,17 @@ export interface TorrentDownloadDeps {
 
 export function createTorrentDownloader(deps: TorrentDownloadDeps) {
   const inFlight = new Set<number>()
-  let error = ""
+  const errors = new Map<number, TorrentDownloadError>()
 
   const emit = () => {
-    deps.onChange({ busyIds: new Set(inFlight), error })
+    deps.onChange({ busyIds: new Set(inFlight), errors: new Map(errors) })
   }
 
   return {
-    download: async (id: number) => {
+    download: async (id: number, title: string) => {
       if (inFlight.has(id)) return
       inFlight.add(id)
-      error = ""
+      errors.delete(id)
       emit()
       let status: number | null = 200
       try {
@@ -65,17 +70,15 @@ export function createTorrentDownloader(deps: TorrentDownloadDeps) {
         deps.saveBlob(blob, `${id}.torrent`)
       } catch (e) {
         status = e instanceof ApiError ? e.status : null
-        error = explainTorrentError(e)
+        errors.set(id, { title, message: explainTorrentError(e) })
       } finally {
         inFlight.delete(id)
         emit()
         deps.onSettled?.({ id, status })
       }
     },
-    clearError: () => {
-      if (!error) return
-      error = ""
-      emit()
+    clearError: (id: number) => {
+      if (errors.delete(id)) emit()
     },
   }
 }
@@ -86,7 +89,7 @@ async function fetchReleaseTorrent(id: number): Promise<Blob> {
 }
 
 export function useTorrentDownloads(onSettled?: (outcome: TorrentDownloadOutcome) => void) {
-  const [state, setState] = React.useState<TorrentDownloadState>(() => ({ busyIds: new Set(), error: "" }))
+  const [state, setState] = React.useState<TorrentDownloadState>(() => ({ busyIds: new Set(), errors: new Map() }))
   const onSettledRef = React.useRef(onSettled)
   React.useEffect(() => {
     onSettledRef.current = onSettled
@@ -103,8 +106,7 @@ export function useTorrentDownloads(onSettled?: (outcome: TorrentDownloadOutcome
   )
 
   return {
-    busyIds: state.busyIds,
-    error: state.error,
+    ...state,
     download: downloader.download,
     clearError: downloader.clearError,
   }

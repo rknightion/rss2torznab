@@ -10,7 +10,7 @@ import { clampedPageLink, link, parsePage, withParams } from "@/lib/route"
 import { useTorrentDownloads } from "@/lib/torrent"
 import { navigate } from "@/lib/use-route"
 import { Cell, DataTable, Failed, freshness, IdLink, Loading, Message, Pager, Row, TimeCell } from "@/parts/parts"
-import { TORRENT_COLUMN, TorrentDownloadAlert, TorrentDownloadCell } from "@/parts/torrent-download"
+import { TORRENT_COLUMN, TorrentDownloadCell, TorrentDownloadFeedback } from "@/parts/torrent-download"
 
 const CATEGORIES = [
   ["", "Any"],
@@ -51,7 +51,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
   query.delete("page")
   query.set("offset", String((page - 1) * 100))
   const res = useApi<Results>(ran ? `search?${query}` : null)
-  const { busyIds, error: downloadError, download, clearError } = useTorrentDownloads(({ status }) => {
+  const { busyIds, errors, download, clearError } = useTorrentDownloads(({ status }) => {
     if (status === 404) res.reload()
   })
   const d = res.data
@@ -69,7 +69,6 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
 
   const submit = (e: React.SyntheticEvent<HTMLFormElement>) => {
     e.preventDefault()
-    clearError()
     const trimmed: Record<string, string> = {}
     for (const f of FIELDS) trimmed[f.name] = (fields[f.name] ?? "").trim()
     setFields(trimmed)
@@ -122,7 +121,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
           </span>
         ) : null}
       </form>
-      <TorrentDownloadAlert error={downloadError} onDismiss={clearError} className="my-2 shrink-0" />
+      <TorrentDownloadFeedback pending={busyIds.size} errors={errors} onDismiss={clearError} />
       {!ran ? (
         <Message>Run a search to see exactly what a Torznab client would be given. It reads the store and sends nothing to the site.</Message>
       ) : res.error && !res.stale ? (
@@ -165,7 +164,9 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
           })}
         </DataTable>
       )}
-      {showResults && d ? <Pager page={page} pageSize={d.page_size} total={d.total} href={(p) => withParams("search", params, { page: p })} /> : null}
+      {ran && d && (showResults || res.stale || waitingForValidPage) ? (
+        <Pager page={page} pageSize={d.page_size} total={d.total} loading={!showResults} href={(p) => withParams("search", params, { page: p })} />
+      ) : null}
     </div>
   )
 }

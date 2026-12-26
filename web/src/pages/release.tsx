@@ -43,6 +43,7 @@ export function ReleasePage({ id }: { id: string }) {
             <div className="flex flex-col gap-1">
               <h2 className="font-mono text-lg font-medium break-all">{r.title}</h2>
               <StatusWord
+                data-surface={r.status.note ? "workspace" : undefined}
                 className={r.status.note ? "self-start rounded-md bg-surface py-1 pr-2 pl-1" : "self-start"}
                 status={r.status.status}
                 note={r.status.note}
@@ -77,14 +78,15 @@ export function ReleasePage({ id }: { id: string }) {
 function TorrentButton({ data, onSettled }: { data: ReleaseDetail; onSettled: () => void }) {
   const gone = Boolean(data.gone_at)
   const id = data.release.id
-  const { busyIds, error, download } = useTorrentDownloads(onSettled) // a fetch can record an infohash or find the release gone
+  const { busyIds, errors, download } = useTorrentDownloads(onSettled) // a fetch can record an infohash or find the release gone
   const busy = busyIds.has(id)
+  const error = errors.get(id)?.message
 
   return (
     <div className="col-span-full flex max-w-80 flex-col items-end justify-self-end gap-1 @2xl/record:col-span-1">
       <Button
         className="focus-visible:outline-solid focus-visible:outline-nav-selected"
-        onClick={() => download(id)}
+        onClick={() => download(id, data.release.title)}
         busy={busy}
         disabled={gone || busy}
       >

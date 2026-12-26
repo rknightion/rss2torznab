@@ -33,8 +33,8 @@ test("createTorrentDownloader sends at most one request while busy and clears bu
     onChange: (s) => states.push(s),
   })
 
-  const first = dl.download(42)
-  const second = dl.download(42)
+  const first = dl.download(42, "Fictional pilot")
+  const second = dl.download(42, "Fictional pilot")
 
   assert.deepEqual(calls, [42])
   assert.equal(states.at(-1)?.busyIds.has(42), true)
@@ -45,7 +45,7 @@ test("createTorrentDownloader sends at most one request while busy and clears bu
   assert.deepEqual(calls, [42])
   assert.deepEqual(saved, ["42.torrent"])
   assert.equal(states.at(-1)?.busyIds.size, 0)
-  assert.equal(states.at(-1)?.error, "")
+  assert.equal(states.at(-1)?.errors.size, 0)
   assert.deepEqual(outcomes, [{ id: 42, status: 200 }])
 })
 
@@ -54,7 +54,7 @@ test("createTorrentDownloader tracks concurrent rows independently and reports f
   let resolve43!: (b: Blob) => void
   const saved: string[] = []
   const outcomes: TorrentDownloadOutcome[] = []
-  let latest: TorrentDownloadState = { busyIds: new Set(), error: "" }
+  let latest: TorrentDownloadState = { busyIds: new Set(), errors: new Map() }
 
   const dl = createTorrentDownloader({
     fetchTorrent: (id) =>
@@ -69,20 +69,20 @@ test("createTorrentDownloader tracks concurrent rows independently and reports f
     },
   })
 
-  const p42 = dl.download(42)
-  const p43 = dl.download(43)
+  const p42 = dl.download(42, "Fictional pilot")
+  const p43 = dl.download(43, "Fictional finale")
   assert.deepEqual([...latest.busyIds].sort(), [42, 43])
 
   reject42(new ApiError(404, "not found"))
   await p42
 
   assert.deepEqual([...latest.busyIds], [43])
-  assert.equal(latest.error, "The site no longer has this torrent.")
+  assert.equal(latest.errors.get(42)?.message, "The site no longer has this torrent.")
   assert.deepEqual(outcomes, [{ id: 42, status: 404 }])
   assert.deepEqual(saved, [])
 
-  dl.clearError()
-  assert.equal(latest.error, "")
+  dl.clearError(42)
+  assert.equal(latest.errors.size, 0)
   assert.deepEqual([...latest.busyIds], [43])
 
   resolve43(new Blob(["ok"]))
@@ -93,4 +93,29 @@ test("createTorrentDownloader tracks concurrent rows independently and reports f
     { id: 42, status: 404 },
     { id: 43, status: 200 },
   ])
+})
+
+test("starting another torrent download preserves the named failure", async () => {
+  const states: { busyIds: ReadonlySet<number>; errors?: ReadonlyMap<number, { title: string; message: string }> }[] = []
+  let finishSecond!: (b: Blob) => void
+  const dl = createTorrentDownloader({
+    fetchTorrent: (id) => id === 42
+      ? Promise.reject(new ApiError(404, "not found"))
+      : new Promise((resolve) => { finishSecond = resolve }),
+    saveBlob: () => {},
+    onChange: (state) => states.push(state),
+  })
+  const download: (id: number, title: string) => Promise<void> = dl.download
+  const failure = { title: "Fictional pilot", message: "The site no longer has this torrent." }
+
+  await download(42, failure.title)
+  const pending = download(43, "Fictional finale")
+  try {
+    assert.equal(states.at(-1)?.busyIds.has(43), true)
+    assert.deepEqual(states.at(-1)?.errors?.get(42), failure, "starting another download erased the named failure")
+  } finally {
+    finishSecond(new Blob(["torrent"]))
+    await pending
+  }
+  assert.deepEqual(states.at(-1)?.errors?.get(42), failure, "another download settling erased the named failure")
 })
