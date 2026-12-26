@@ -64,3 +64,23 @@ test("release status note has AA contrast in both themes", { timeout: 30_000 }, 
     assert.ok(contrast >= 4.5, `${theme} status note contrast must be at least 4.5:1`)
   }
 })
+
+test("Shift+Tab scrolls a row control clear of the sticky header", { timeout: 30_000 }, async (t) => {
+  const items = Array.from({ length: 40 }, (_, i) => ({ ...release, id: i + 1, title: `Sample ${i + 1}` }))
+  const { page, go } = await consolePage(t, (route) => route.fulfill({ json: { items, page_size: 100, total: items.length } }))
+  await go("releases")
+  const region = page.getByRole("region", { name: "Results" })
+  const previous = region.getByRole("button", { name: "Download torrent for Sample 10", exact: true })
+  await region.getByRole("link", { name: "Sample 11", exact: true }).focus()
+  await previous.evaluate((button) => {
+    const region = button.closest('[role="region"]')
+    region.scrollTop += button.getBoundingClientRect().top - region.getBoundingClientRect().top - 4
+  })
+  await page.keyboard.press("Shift+Tab")
+  assert.equal(await previous.evaluate((button) => button === document.activeElement), true)
+  const header = await region.locator("thead").boundingBox()
+  const control = await previous.boundingBox()
+  const viewport = await region.boundingBox()
+  assert.ok(control.y >= header.y + header.height, "focused download is covered by the sticky header")
+  assert.ok(control.y + control.height <= viewport.y + viewport.height, "focused download is cut off at the bottom")
+})
