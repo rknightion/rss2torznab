@@ -2,6 +2,8 @@ import { DownloadSimpleIcon } from "@phosphor-icons/react"
 
 import { HealthBanner } from "@/components/blocks/health-banner"
 import { Button } from "@/components/ui/button"
+import { plural } from "@/lib/format"
+import type { TorrentDownloadError } from "@/lib/torrent"
 import { Cell } from "@/parts/parts"
 
 export const TORRENT_COLUMN = { label: "Download", width: "w-16", right: true, srOnly: true } as const
@@ -17,7 +19,7 @@ export function TorrentDownloadCell({
   title: string
   gone?: boolean
   busy: boolean
-  onDownload: (id: number) => void
+  onDownload: (id: number, title: string) => void
 }) {
   return (
     <Cell className="text-right" onClick={(e) => e.stopPropagation()}>
@@ -31,7 +33,7 @@ export function TorrentDownloadCell({
         disabled={gone || busy}
         onClick={(e) => {
           e.stopPropagation()
-          onDownload(id)
+          onDownload(id, title)
         }}
       >
         {busy ? null : <DownloadSimpleIcon aria-hidden weight="duotone" />}
@@ -40,36 +42,43 @@ export function TorrentDownloadCell({
   )
 }
 
-export function TorrentDownloadAlert({
-  error,
+export function TorrentDownloadFeedback({
+  pending,
+  errors,
   onDismiss,
-  className,
 }: {
-  error: string
-  onDismiss: () => void
-  className?: string
+  pending: number
+  errors: ReadonlyMap<number, TorrentDownloadError>
+  onDismiss: (id: number) => void
 }) {
-  if (!error) return null
   return (
-    <HealthBanner
-      role="alert"
-      status="fail"
-      className={className}
-      actions={
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={(e) => {
-            e.currentTarget.closest("main")?.focus()
-            onDismiss()
-          }}
+    <>
+      <div role="status" className={pending > 0 ? "shrink-0 px-6 py-2 text-sm text-ink-muted" : undefined}>
+        {pending > 0 ? `Waiting for the site. ${plural(pending, "download")} pending within its request gap.` : null}
+      </div>
+      {Array.from(errors, ([id, error]) => (
+        <HealthBanner
+          key={id}
+          role="alert"
+          status="fail"
+          className="my-2 shrink-0"
+          actions={
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={(e) => {
+                e.currentTarget.closest("main")?.focus()
+                onDismiss(id)
+              }}
+            >
+              Dismiss
+            </Button>
+          }
         >
-          Dismiss
-        </Button>
-      }
-    >
-      {error}
-    </HealthBanner>
+          <span className="font-semibold">{error.title}</span>: {error.message}
+        </HealthBanner>
+      ))}
+    </>
   )
 }
