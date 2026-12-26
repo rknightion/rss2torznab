@@ -354,6 +354,38 @@ func TestReleasesListAndDetail(t *testing.T) {
 	}
 }
 
+func TestReleaseParseReasonAndMetadata(t *testing.T) {
+	e := setup(t)
+	searchtest.Seed(t, e.store, searchtest.Spec{ID: 1, Name: "quartz", TMDB: 12345, Internal: new(true)})
+	e.signIn(t)
+
+	var detail struct {
+		Parsed struct {
+			Reason string `json:"reason"`
+		} `json:"parsed"`
+		TMDBID   *int64 `json:"tmdb_id"`
+		Internal *bool  `json:"internal"`
+	}
+	e.get(t, "/ui/api/releases/1", &detail)
+	if detail.Parsed.Reason != "no-marker" {
+		t.Errorf("parse reason = %q, want no-marker", detail.Parsed.Reason)
+	}
+	if detail.TMDBID == nil || *detail.TMDBID != 12345 || detail.Internal == nil || !*detail.Internal {
+		t.Errorf("release detail does not show TMDB id 12345 and internal true: %+v", detail)
+	}
+
+	var results struct {
+		Items []struct {
+			ID       int64 `json:"id"`
+			Internal *bool `json:"internal"`
+		} `json:"items"`
+	}
+	e.get(t, "/ui/api/search?t=search&q=quartz", &results)
+	if len(results.Items) != 1 || results.Items[0].ID != 1 || results.Items[0].Internal == nil || !*results.Items[0].Internal {
+		t.Errorf("search does not mark release 1 as internal: %+v", results.Items)
+	}
+}
+
 func TestSearchReturnsWhatTorznabWould(t *testing.T) {
 	e := setup(t)
 	searchtest.Seed(t, e.store,
