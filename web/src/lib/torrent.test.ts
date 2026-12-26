@@ -94,3 +94,28 @@ test("createTorrentDownloader tracks concurrent rows independently and reports f
     { id: 43, status: 200 },
   ])
 })
+
+test("starting another torrent download preserves the named failure", async () => {
+  const states: { busyIds: ReadonlySet<number>; errors?: ReadonlyMap<number, { title: string; message: string }> }[] = []
+  let finishSecond!: (b: Blob) => void
+  const dl = createTorrentDownloader({
+    fetchTorrent: (id) => id === 42
+      ? Promise.reject(new ApiError(404, "not found"))
+      : new Promise((resolve) => { finishSecond = resolve }),
+    saveBlob: () => {},
+    onChange: (state) => states.push(state),
+  })
+  const download: (id: number, title: string) => Promise<void> = dl.download
+  const failure = { title: "Fictional pilot", message: "The site no longer has this torrent." }
+
+  await download(42, failure.title)
+  const pending = download(43, "Fictional finale")
+  try {
+    assert.equal(states.at(-1)?.busyIds.has(43), true)
+    assert.deepEqual(states.at(-1)?.errors?.get(42), failure, "starting another download erased the named failure")
+  } finally {
+    finishSecond(new Blob(["torrent"]))
+    await pending
+  }
+  assert.deepEqual(states.at(-1)?.errors?.get(42), failure, "another download settling erased the named failure")
+})

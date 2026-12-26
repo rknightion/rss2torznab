@@ -160,3 +160,49 @@ for (const [query, label] of [["tvdb=1", "Clear series Sample series"], ["q=empt
     assert.equal(await input.evaluate((el) => el === document.activeElement), true, `${label} lost focus`)
   })
 }
+
+for (const view of ["releases", "search?t=tvsearch"]) {
+  test(`${view} row downloads announce the wait and keep named failures`, { timeout: 30_000 }, async (t) => {
+    const items = [
+      { ...release, title: "Fictional pilot", guid: "urn:sample:1" },
+      { ...release, id: 2, title: "Fictional finale", guid: "urn:sample:2" },
+    ]
+    let finishFirst, finishSecond
+    const first = new Promise((resolve) => { finishFirst = resolve })
+    const second = new Promise((resolve) => { finishSecond = resolve })
+    const { page, go } = await consolePage(t, async (route, url) => {
+      if (!url.pathname.endsWith("/torrent")) return route.fulfill({ json: { items, total: 2, page_size: 100 } })
+      await (url.pathname.includes("/1/") ? first : second)
+      return route.fulfill({ status: 429, json: { error: "Busy" } })
+    })
+    const waiting = page.getByRole("status").filter({ hasText: "Waiting for the site" })
+    const alerts = page.getByRole("alert")
+    const firstAlert = alerts.filter({ hasText: items[0].title })
+    const secondAlert = alerts.filter({ hasText: items[1].title })
+    await go(view)
+    try {
+      await pressEnter(page, page.getByRole("button", { name: `Download torrent for ${items[0].title}` }))
+      await page.locator('button[aria-busy="true"]').waitFor()
+      assert.equal(await waiting.isVisible(), true, "a pending row download has no visible live waiting status")
+      finishFirst()
+      await firstAlert.waitFor()
+
+      await pressEnter(page, page.getByRole("button", { name: `Download torrent for ${items[1].title}` }))
+      await page.locator('button[aria-busy="true"]').waitFor()
+      assert.equal(await firstAlert.isVisible(), true, "starting another row cleared the first failure")
+      assert.equal(await waiting.isVisible(), true)
+      finishSecond()
+      await secondAlert.waitFor()
+      await waiting.waitFor({ state: "hidden" })
+      assert.equal(await firstAlert.isVisible(), true, "another row failing cleared the first failure")
+
+      await pressEnter(page, firstAlert.getByRole("button", { name: "Dismiss", exact: true }))
+      await firstAlert.waitFor({ state: "detached" })
+      assert.equal(await secondAlert.isVisible(), true, "dismissing one failure cleared another")
+      assert.equal(await page.getByRole("main").evaluate((main) => main === document.activeElement), true, "dismissal lost focus")
+    } finally {
+      finishFirst()
+      finishSecond()
+    }
+  })
+}
