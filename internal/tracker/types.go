@@ -50,10 +50,11 @@ func (c Class) String() string {
 
 // Response is a classified reply. Body is capped by the client.
 type Response struct {
-	Status int
-	Header http.Header
-	Body   []byte
-	Class  Class
+	Status       int
+	Header       http.Header
+	Body         []byte
+	Class        Class
+	BlockedUntil time.Time // gate deadline after this reply caused a block; zero otherwise
 }
 
 // ErrBlocked is returned without sending when the gate is blocked.
