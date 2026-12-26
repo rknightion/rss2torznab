@@ -584,6 +584,15 @@ func TestIDMatchEchoesSeriesTitleAndType(t *testing.T) {
 				t.Fatalf("tvdbid=1003: got %v %v", brief(res), titles(res))
 			}
 
+			// tvdbid=1001 must not return release 1 (assigned to 1003) even though its name matches 1001.
+			if other := do(t, s, search.Params{T: "tvsearch", TVDBID: i64(1001)}); len(other.Items) != 0 || other.Total != 0 {
+				t.Fatalf("tvdbid=1001 returned %v %v, want none", brief(other), titles(other))
+			}
+			// tvdbid=1005 must not return release 3 (imported with 9999) even though its name matches 1005.
+			if imported := do(t, s, search.Params{T: "tvsearch", TVDBID: i64(1005)}); len(imported.Items) != 0 || imported.Total != 0 {
+				t.Fatalf("tvdbid=1005 returned %v %v, want none", brief(imported), titles(imported))
+			}
+
 			// RSS must likewise resolve release 1 to Still Water (standard), release 2 to Daily Chronicle (daily),
 			// and keep release 3 untyped with its own derived name (never Canonical Alias).
 			rss := do(t, s, search.Params{T: "search"})
@@ -596,6 +605,44 @@ func TestIDMatchEchoesSeriesTitleAndType(t *testing.T) {
 				!strings.HasPrefix(gotTitles[2], "Daily.Chronicle.2026.11.29") ||
 				!strings.HasPrefix(gotTitles[3], "Still.Water.S01E01") {
 				t.Fatalf("rss titles = %v", gotTitles)
+			}
+		})
+	}
+}
+
+func TestTVDBSearchRejectsDifferentTVDBID(t *testing.T) {
+	series := []store.Series{
+		{TVDBID: 1001, Title: "Harbour Lights", SeriesType: "daily", TitlesFold: []string{" harbour lights "}},
+		{TVDBID: 1002, Title: "Harbour Lights (AU)", SeriesType: "standard", TitlesFold: []string{" harbour lights au "}},
+		{TVDBID: 1003, Title: "Still Water", SeriesType: "standard", TitlesFold: []string{" still water "}},
+	}
+	m := catalogue.NewMatcher(series)
+	catalogues := map[string]search.Catalogue{
+		"live": searchtest.Live{M: func() *catalogue.Matcher { return m }},
+		"fake": searchtest.Catalogue{Series: series},
+	}
+
+	for name, cat := range catalogues {
+		t.Run(name, func(t *testing.T) {
+			s := newSearcher(t, cat, search.Options{},
+				// 1: unassigned release matching 1001 by folded title.
+				searchtest.Spec{ID: 1, Name: "harbour lights", Season: I(1), Ep: I(1), Air: "2026-11-28", Forms: std | daily},
+				// 2: release assigned to 1003 whose folded title collides with 1001.
+				searchtest.Spec{ID: 2, Name: "harbour lights", Season: I(1), Ep: I(2), Air: "2026-11-29", Forms: std | daily, TVDB: 1003},
+				// 3: unassigned country-tagged release matching 1002 by title+country.
+				searchtest.Spec{ID: 3, Name: "harbour lights", Country: "AU", Season: I(1), Ep: I(3), Forms: std},
+				// 4: country-tagged release assigned to 1003 whose title+country collides with 1002.
+				searchtest.Spec{ID: 4, Name: "harbour lights", Country: "AU", Season: I(1), Ep: I(4), Forms: std, TVDB: 1003},
+			)
+
+			res1001 := do(t, s, search.Params{T: "tvsearch", TVDBID: i64(1001)})
+			if got := brief(res1001); !slices.Equal(got, []string{"1:daily"}) {
+				t.Fatalf("tvdbid=1001: got %v (%v), want [1:daily]", got, titles(res1001))
+			}
+
+			res1002 := do(t, s, search.Params{T: "tvsearch", TVDBID: i64(1002)})
+			if got := brief(res1002); !slices.Equal(got, []string{"3:standard"}) {
+				t.Fatalf("tvdbid=1002: got %v (%v), want [3:standard]", got, titles(res1002))
 			}
 		})
 	}
