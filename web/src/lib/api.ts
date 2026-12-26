@@ -180,6 +180,7 @@ export function postJSON(path: string, body?: unknown): Promise<Response> {
 export interface Loaded<T> {
   data: T | undefined
   error: string | undefined
+  errorStatus: number | undefined
   /** A request is in flight while older data stays on screen. */
   refreshing: boolean
   /** True while `data` came from a different request path than the current one. */
@@ -194,7 +195,7 @@ export interface Loaded<T> {
  * and an answer to an older request is dropped.
  */
 export function useApi<T>(path: string | null, refreshMs?: number): Loaded<T> {
-  const [state, setState] = React.useState<{ data?: T; error?: string; at?: number; path?: string | null }>({})
+  const [state, setState] = React.useState<{ data?: T; error?: string; errorStatus?: number; at?: number; path?: string | null }>({})
   const [busy, setBusy] = React.useState(false)
   const [tick, setTick] = React.useState(0)
 
@@ -212,9 +213,9 @@ export function useApi<T>(path: string | null, refreshMs?: number): Loaded<T> {
         },
         (e: unknown) => {
           if (ctl.signal.aborted) return
-          const error = e instanceof ApiError ? e.message : OFFLINE
+          const failure = e instanceof ApiError ? { error: e.message, errorStatus: e.status } : { error: OFFLINE, errorStatus: undefined }
           // A failed refresh of the same view keeps its data; a failed new view has none to show.
-          setState((s) => (s.path === path ? { ...s, error } : { error, path }))
+          setState((s) => (s.path === path ? { ...s, ...failure } : { ...failure, path }))
           setBusy(false)
         }
       )
@@ -230,7 +231,7 @@ export function useApi<T>(path: string | null, refreshMs?: number): Loaded<T> {
   }, [path, refreshMs])
 
   const reload = React.useCallback(() => setTick((t) => t + 1), [])
-  return { data: state.data, error: state.error, refreshing: busy && state.data !== undefined, stale: state.path !== path, at: state.at, reload }
+  return { data: state.data, error: state.error, errorStatus: state.errorStatus, refreshing: busy && state.data !== undefined, stale: state.path !== path, at: state.at, reload }
 }
 
 /** The current time, ticking, for relative labels. */

@@ -55,6 +55,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
     if (status === 404) res.reload()
   })
   const d = res.data
+  const dateEpisode = fields.ep?.includes("/")
   const redirect = clampedPageLink(
     "search",
     params,
@@ -98,6 +99,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
               name={f.name}
               className="font-mono text-xs"
               placeholder={f.hint}
+              aria-describedby={dateEpisode && (f.name === "ep" || f.name === "season") ? "search-date-hint" : undefined}
               value={fields[f.name] ?? ""}
               onChange={(e) => setFields((prev) => ({ ...prev, [f.name]: e.target.value }))}
             />
@@ -120,12 +122,21 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
             {plural(d.total, "item")} · {freshness(res.at, res.refreshing)}
           </span>
         ) : null}
+        {dateEpisode ? (
+          <p id="search-date-hint" className="basis-full text-xs text-ink-muted">
+            For a date episode, enter a four-digit year in Season, such as 2026.
+          </p>
+        ) : null}
       </form>
       <TorrentDownloadFeedback pending={busyIds.size} errors={errors} onDismiss={clearError} />
       {!ran ? (
         <Message>Run a search to see exactly what a Torznab client would be given. It reads the store and sends nothing to the site.</Message>
       ) : res.error && !res.stale ? (
-        <Failed error={res.error} onRetry={res.reload} />
+        res.errorStatus === 400 ? (
+          <p role="alert" className="border-b border-border bg-fail-soft px-6 py-2 text-sm text-fail">{res.error}</p>
+        ) : (
+          <Failed error={res.error} onRetry={res.reload} />
+        )
       ) : !showResults || !d ? (
         <Loading />
       ) : d.items.length === 0 ? (

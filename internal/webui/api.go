@@ -336,18 +336,37 @@ type searchItem struct {
 	Internal    *bool      `json:"internal"`
 }
 
+func searchParamHelp(param string) string {
+	switch param {
+	case "q":
+		return "Enter at most " + strconv.Itoa(torznab.MaxQBytes) + " bytes in Query."
+	case "offset":
+		return "Offset must be a whole number of 0 or more."
+	case "limit":
+		return "Limit must be a whole number of 0 or more."
+	case "season":
+		return "Season must be a whole number of 0 or more."
+	case "ep":
+		return "Enter an Episode number of 0 or more, or a date in MM/DD format."
+	case "tvdbid":
+		return "TVDB id must be a whole number of 0 or more."
+	default:
+		return "Check the values in the search form."
+	}
+}
+
 // handleSearch runs a Torznab query and returns the items /api would, for checking what Prowlarr and
 // Sonarr are given. It takes the same parameters, validated the same way.
 func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	t := q.Get("t")
 	if t != "search" && t != "tvsearch" {
-		writeError(w, http.StatusBadRequest, "Choose a search function.")
+		writeError(w, http.StatusBadRequest, "Choose tvsearch or search in Function.")
 		return
 	}
 	p, bad := torznab.ParseParams(t, q)
 	if bad != "" {
-		writeError(w, http.StatusBadRequest, "The value for "+bad+" is not valid.")
+		writeError(w, http.StatusBadRequest, searchParamHelp(bad))
 		return
 	}
 	res, err := s.d.Search.Do(r.Context(), p)
