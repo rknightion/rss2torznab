@@ -76,7 +76,8 @@ export function DataTable({ columns, fill, minWidth, children }: { columns: Colu
       aria-label={fill ? "Results" : undefined}
       className={cn(
         "**:data-[slot=table-container]:overflow-visible",
-        fill ? "min-h-0 flex-1 overflow-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" : "overflow-x-auto"
+        // Reserve the same space as the h-8 sticky header when scrolling a control into view.
+        fill ? "min-h-0 flex-1 overflow-auto scroll-pt-8 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" : "overflow-x-auto"
       )}
     >
       <Table className={cn("table-fixed", minWidth ?? "min-w-[860px]")}>
