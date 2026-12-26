@@ -675,15 +675,16 @@ func (s *Searcher) expand(hits []store.Hit, pl plan) []itemPlan {
 	return plans
 }
 
-// acceptTVDB applies the catalogue's country rule to name matches in an id search: a country-tagged
-// release matches only a catalogue title that carries its country code, and any other release needs
-// an exact title. A release whose stored TVDB id is the request's always matches.
+// acceptTVDB filters hits for an id search: a release with a stored TVDB id matches only when that
+// id equals the requested one; a release with no id falls back to the catalogue's titles with the
+// country rule (a country-tagged release matches only a title carrying its country code, and any
+// other release needs an exact title).
 func (s *Searcher) acceptTVDB(h store.Hit, pl plan) bool {
-	if pl.tvdb == nil || pl.titles == nil {
+	if pl.tvdb == nil {
 		return true
 	}
-	if h.Release.TVDBID != nil && *h.Release.TVDBID == *pl.tvdb {
-		return true
+	if h.Release.TVDBID != nil {
+		return *h.Release.TVDBID == *pl.tvdb
 	}
 	want := pad(h.Keys.NameFold)
 	if h.Keys.Country != "" {
