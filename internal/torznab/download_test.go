@@ -361,6 +361,71 @@ func (shutdownTestSource) ValidateTorrent(b []byte) (string, error) {
 	return cacheTestSource{}.ValidateTorrent(b)
 }
 
+func TestDownloadRetryAfterMatchesGate(t *testing.T) {
+	start := searchtest.Base.Add(24 * time.Hour)
+	for _, tc := range []struct {
+		name, retryAfter string
+		challenge        bool
+	}{
+		{name: "zero", retryAfter: "0"},
+		{name: "huge", retryAfter: "9223372036854775807"},
+		{name: "HTTP date", retryAfter: start.Add(10 * time.Second).Format(http.TimeFormat)},
+		{name: "challenge", retryAfter: "7200", challenge: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := searchtest.Open(t)
+			searchtest.Seed(t, st, searchtest.Spec{ID: 1, Name: "show one", Type: "HD1080p", Season: searchtest.I(1), Ep: searchtest.I(1), Forms: model.FormStandard})
+			clk := testutil.NewFakeClock(start)
+			gate, err := ratelimit.New(ctx, 10*time.Second, clk, st, "fp", ratelimit.WithRand(func() float64 { return 0 }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var hits atomic.Int32
+			site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				hits.Add(1)
+				w.Header().Set("Retry-After", tc.retryAfter)
+				if tc.challenge {
+					w.Header().Set("Server", "cloudflare")
+					w.Header().Set("Cf-Mitigated", "challenge")
+				}
+				w.WriteHeader(http.StatusTooManyRequests)
+			}))
+			t.Cleanup(site.Close)
+			h := New(Config{APIKey: "PLACEHOLDERKEY", Now: clk.Now}, Deps{
+				Releases: st,
+				Fetch:    tracker.NewClient(gate, tracker.Options{Clock: clk}),
+				Source:   shutdownTestSource{baseURL: site.URL},
+			}).Handler()
+			download := func() *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/download/1?apikey=PLACEHOLDERKEY", nil))
+				return rec
+			}
+			first := download()
+			state, err := st.LoadGate(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !state.BlockedUntil.After(start.Add(2 * time.Second)) {
+				t.Fatalf("gate did not persist a block: %+v", state)
+			}
+			check := func(which string, rec *httptest.ResponseRecorder) {
+				want := fmt.Sprint(int64(state.BlockedUntil.Sub(clk.Now()) / time.Second))
+				if got := rec.Header().Get("Retry-After"); rec.Code != http.StatusTooManyRequests || got != want {
+					t.Errorf("%s download: status %d, Retry-After %q; want 429 and gate delay %q", which, rec.Code, got, want)
+				}
+			}
+			check("first", first)
+			clk.Advance(2 * time.Second)
+			check("second", download())
+			if got := hits.Load(); got != 1 {
+				t.Errorf("tracker requests = %d, want 1", got)
+			}
+		})
+	}
+}
+
 func TestDownloadShutdown(t *testing.T) {
 	setup := func(t *testing.T, grace time.Duration, handler http.HandlerFunc) (*Server, *store.Store, *testutil.FakeClock, func()) {
 		t.Helper()
