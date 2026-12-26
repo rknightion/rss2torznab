@@ -3,6 +3,7 @@ import type { Release } from "@/lib/api"
 import { absolute, bytes, relative } from "@/lib/format"
 import { link } from "@/lib/route"
 import { Cell, DataTable, IdLink, Row, TimeCell } from "@/parts/parts"
+import { ReleaseFlags } from "@/parts/release-flags"
 import { TORRENT_COLUMN, TorrentDownloadCell } from "@/parts/torrent-download"
 
 const COLUMNS = [
@@ -35,9 +36,12 @@ export function ReleaseTable({
         return (
           <Row key={r.id} href={href}>
             <Cell>
-              <IdLink href={href} title={r.raw_title}>
-                {r.title}
-              </IdLink>
+              <div className="flex items-center gap-2">
+                <IdLink href={href} title={r.raw_title}>
+                  {r.title}
+                </IdLink>
+                <ReleaseFlags flags={r} />
+              </div>
             </Cell>
             <Cell title={r.series}>{r.series || <span className="text-ink-muted">{r.tvdb_id ?? "none"}</span>}</Cell>
             <Cell>{r.type}</Cell>

@@ -39,6 +39,8 @@ export interface Release {
   source: string
   tvdb_id: number | null
   series: string
+  freeleech: boolean | null
+  double_upload: boolean | null
   status: Verdict
 }
 
@@ -56,6 +58,7 @@ export interface ReleaseDetail {
   forms: { form: string; title: string }[]
   parsed: {
     ok: boolean
+    reason: string
     name: string
     episode_title: string
     country: string
@@ -76,8 +79,10 @@ export interface ReleaseDetail {
   info_url: string
   freeleech: boolean | null
   double_upload: boolean | null
+  internal: boolean | null
   infohash: string | null
   tvdb_source: string
+  tmdb_id: number | null
   first_seen_at: string | null
   last_seen_at: string | null
   seen_count: number
@@ -96,6 +101,9 @@ export interface SearchPage {
     size_bytes: number
     published_at: string | null
     tvdb_id: number | null
+    internal: boolean | null
+    freeleech: boolean | null
+    double_upload: boolean | null
   }[]
   total: number
   offset: number
@@ -176,6 +184,7 @@ export function postJSON(path: string, body?: unknown): Promise<Response> {
 export interface Loaded<T> {
   data: T | undefined
   error: string | undefined
+  errorStatus: number | undefined
   /** A request is in flight while older data stays on screen. */
   refreshing: boolean
   /** True while `data` came from a different request path than the current one. */
@@ -190,7 +199,7 @@ export interface Loaded<T> {
  * and an answer to an older request is dropped.
  */
 export function useApi<T>(path: string | null, refreshMs?: number): Loaded<T> {
-  const [state, setState] = React.useState<{ data?: T; error?: string; at?: number; path?: string | null }>({})
+  const [state, setState] = React.useState<{ data?: T; error?: string; errorStatus?: number; at?: number; path?: string | null }>({})
   const [busy, setBusy] = React.useState(false)
   const [tick, setTick] = React.useState(0)
 
@@ -208,9 +217,9 @@ export function useApi<T>(path: string | null, refreshMs?: number): Loaded<T> {
         },
         (e: unknown) => {
           if (ctl.signal.aborted) return
-          const error = e instanceof ApiError ? e.message : OFFLINE
+          const failure = e instanceof ApiError ? { error: e.message, errorStatus: e.status } : { error: OFFLINE, errorStatus: undefined }
           // A failed refresh of the same view keeps its data; a failed new view has none to show.
-          setState((s) => (s.path === path ? { ...s, error } : { error, path }))
+          setState((s) => (s.path === path ? { ...s, ...failure } : { ...failure, path }))
           setBusy(false)
         }
       )
@@ -226,7 +235,7 @@ export function useApi<T>(path: string | null, refreshMs?: number): Loaded<T> {
   }, [path, refreshMs])
 
   const reload = React.useCallback(() => setTick((t) => t + 1), [])
-  return { data: state.data, error: state.error, refreshing: busy && state.data !== undefined, stale: state.path !== path, at: state.at, reload }
+  return { data: state.data, error: state.error, errorStatus: state.errorStatus, refreshing: busy && state.data !== undefined, stale: state.path !== path, at: state.at, reload }
 }
 
 /** The current time, ticking, for relative labels. */

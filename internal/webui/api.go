@@ -127,23 +127,26 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 type releaseView struct {
-	ID          int64      `json:"id"`
-	Title       string     `json:"title"` // the first form, or the raw title
-	RawTitle    string     `json:"raw_title"`
-	Type        string     `json:"type"`
-	Category    string     `json:"category"`
-	SizeBytes   int64      `json:"size_bytes"`
-	PublishedAt *time.Time `json:"published_at"`
-	Source      string     `json:"source"`
-	TVDBID      *int64     `json:"tvdb_id"`
-	Series      string     `json:"series"`
-	Verdict     verdict    `json:"status"`
+	ID           int64      `json:"id"`
+	Title        string     `json:"title"` // the first form, or the raw title
+	RawTitle     string     `json:"raw_title"`
+	Type         string     `json:"type"`
+	Category     string     `json:"category"`
+	SizeBytes    int64      `json:"size_bytes"`
+	PublishedAt  *time.Time `json:"published_at"`
+	Source       string     `json:"source"`
+	TVDBID       *int64     `json:"tvdb_id"`
+	Series       string     `json:"series"`
+	Freeleech    *bool      `json:"freeleech"`
+	DoubleUpload *bool      `json:"double_upload"`
+	Verdict      verdict    `json:"status"`
 }
 
 func (s *Server) releaseView(h store.Hit) releaseView {
 	r := h.Release
 	v := releaseView{ID: r.TorrentID, Title: r.RawTitle, RawTitle: r.RawTitle, Type: r.Type, Category: r.CategoryName, SizeBytes: r.SizeBytes,
-		PublishedAt: when(r.PublishedAt), Source: r.Source, TVDBID: r.TVDBID, Verdict: releaseVerdict(h, s.serving)}
+		PublishedAt: when(r.PublishedAt), Source: r.Source, TVDBID: r.TVDBID, Freeleech: r.Freeleech, DoubleUpload: r.DoubleUpload,
+		Verdict: releaseVerdict(h, s.serving)}
 	if f := s.forms(h); len(f) > 0 {
 		v.Title = f[0].Title
 	}
@@ -288,12 +291,13 @@ func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request) {
 		"release": s.releaseView(h),
 		"forms":   s.forms(h),
 		"parsed": map[string]any{
-			"ok": p.OK, "name": p.Name, "episode_title": p.EpisodeTitle, "country": p.Country, "season": p.Season,
+			"ok": p.OK, "reason": p.Reason, "name": p.Name, "episode_title": p.EpisodeTitle, "country": p.Country, "season": p.Season,
 			"episode_from": p.EpisodeFrom, "episode_to": p.EpisodeTo, "air_date": airDate, "year": p.Year, "is_pack": p.IsPack,
 			"resolution": p.Resolution, "source": p.Source, "codec": p.Codec, "group": p.Group, "defaulted": defaulted,
 		},
 		"category_id": rel.CategoryID, "uploader": rel.Uploader, "info_url": webURL(rel.InfoURL),
-		"freeleech": rel.Freeleech, "double_upload": rel.DoubleUpload, "infohash": rel.Infohash, "tvdb_source": rel.TVDBSource,
+		"freeleech": rel.Freeleech, "double_upload": rel.DoubleUpload, "internal": rel.Internal,
+		"infohash": rel.Infohash, "tvdb_source": rel.TVDBSource, "tmdb_id": rel.TMDBID,
 		"first_seen_at": when(rel.FirstSeenAt), "last_seen_at": when(rel.LastSeenAt), "seen_count": rel.SeenCount,
 	}
 	if rel.GoneAt != nil {
@@ -324,14 +328,36 @@ func (s *Server) handleTorrent(w http.ResponseWriter, r *http.Request) {
 }
 
 type searchItem struct {
-	ID          int64      `json:"id"`
-	Title       string     `json:"title"`
-	Form        string     `json:"form"`
-	GUID        string     `json:"guid"`
-	Category    int        `json:"category"`
-	SizeBytes   int64      `json:"size_bytes"`
-	PublishedAt *time.Time `json:"published_at"`
-	TVDBID      *int64     `json:"tvdb_id"`
+	ID           int64      `json:"id"`
+	Title        string     `json:"title"`
+	Form         string     `json:"form"`
+	GUID         string     `json:"guid"`
+	Category     int        `json:"category"`
+	SizeBytes    int64      `json:"size_bytes"`
+	PublishedAt  *time.Time `json:"published_at"`
+	TVDBID       *int64     `json:"tvdb_id"`
+	Internal     *bool      `json:"internal"`
+	Freeleech    *bool      `json:"freeleech"`
+	DoubleUpload *bool      `json:"double_upload"`
+}
+
+func searchParamHelp(param string) string {
+	switch param {
+	case "q":
+		return "Enter at most " + strconv.Itoa(torznab.MaxQBytes) + " bytes in Query."
+	case "offset":
+		return "Offset must be a whole number of 0 or more."
+	case "limit":
+		return "Limit must be a whole number of 0 or more."
+	case "season":
+		return "Season must be a whole number of 0 or more."
+	case "ep":
+		return "Enter an Episode number of 0 or more, or a date in MM/DD format."
+	case "tvdbid":
+		return "TVDB id must be a whole number of 0 or more."
+	default:
+		return "Check the values in the search form."
+	}
 }
 
 // handleSearch runs a Torznab query and returns the items /api would, for checking what Prowlarr and
@@ -340,12 +366,12 @@ func (s *Server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	t := q.Get("t")
 	if t != "search" && t != "tvsearch" {
-		writeError(w, http.StatusBadRequest, "Choose a search function.")
+		writeError(w, http.StatusBadRequest, "Choose tvsearch or search in Function.")
 		return
 	}
 	p, bad := torznab.ParseParams(t, q)
 	if bad != "" {
-		writeError(w, http.StatusBadRequest, "The value for "+bad+" is not valid.")
+		writeError(w, http.StatusBadRequest, searchParamHelp(bad))
 		return
 	}
 	res, err := s.d.Search.Do(r.Context(), p)
@@ -367,7 +393,8 @@ func (s *Server) searchItem(it search.Item) searchItem {
 		form = "raw"
 	}
 	return searchItem{ID: it.Release.TorrentID, Title: it.Title, Form: form, GUID: it.GUID(), Category: cat,
-		SizeBytes: it.Release.SizeBytes, PublishedAt: when(it.Release.PublishedAt), TVDBID: it.Release.TVDBID}
+		SizeBytes: it.Release.SizeBytes, PublishedAt: when(it.Release.PublishedAt), TVDBID: it.Release.TVDBID,
+		Internal: it.Release.Internal, Freeleech: it.Release.Freeleech, DoubleUpload: it.Release.DoubleUpload}
 }
 
 type seriesView struct {

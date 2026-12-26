@@ -354,6 +354,38 @@ func TestReleasesListAndDetail(t *testing.T) {
 	}
 }
 
+func TestReleaseParseReasonAndMetadata(t *testing.T) {
+	e := setup(t)
+	searchtest.Seed(t, e.store, searchtest.Spec{ID: 1, Name: "quartz", TMDB: 12345, Internal: new(true)})
+	e.signIn(t)
+
+	var detail struct {
+		Parsed struct {
+			Reason string `json:"reason"`
+		} `json:"parsed"`
+		TMDBID   *int64 `json:"tmdb_id"`
+		Internal *bool  `json:"internal"`
+	}
+	e.get(t, "/ui/api/releases/1", &detail)
+	if detail.Parsed.Reason != "no-marker" {
+		t.Errorf("parse reason = %q, want no-marker", detail.Parsed.Reason)
+	}
+	if detail.TMDBID == nil || *detail.TMDBID != 12345 || detail.Internal == nil || !*detail.Internal {
+		t.Errorf("release detail does not show TMDB id 12345 and internal true: %+v", detail)
+	}
+
+	var results struct {
+		Items []struct {
+			ID       int64 `json:"id"`
+			Internal *bool `json:"internal"`
+		} `json:"items"`
+	}
+	e.get(t, "/ui/api/search?t=search&q=quartz", &results)
+	if len(results.Items) != 1 || results.Items[0].ID != 1 || results.Items[0].Internal == nil || !*results.Items[0].Internal {
+		t.Errorf("search does not mark release 1 as internal: %+v", results.Items)
+	}
+}
+
 func TestSearchReturnsWhatTorznabWould(t *testing.T) {
 	e := setup(t)
 	searchtest.Seed(t, e.store,
@@ -369,6 +401,57 @@ func TestSearchReturnsWhatTorznabWould(t *testing.T) {
 	e.get(t, "/ui/api/search?t=tvsearch&q=alpha&season=2&ep=3", &res)
 	if res.Total != 1 || res.Items[0].ID != 1 || res.Items[0].Title != "Alpha.S02E03.1080p.HDTV.h264-GRP" || res.Items[0].Category != 5040 {
 		t.Fatalf("%+v", res)
+	}
+}
+
+func TestReleaseRowsExposeRatioFlags(t *testing.T) {
+	e := setup(t)
+	searchtest.Seed(t, e.store,
+		searchtest.Spec{ID: 1, Name: "quartz", Freeleech: new(true), DoubleUpload: new(false)},
+		searchtest.Spec{ID: 2, Name: "quartz", Freeleech: new(false), DoubleUpload: new(true)},
+		searchtest.Spec{ID: 3, Name: "quartz"},
+	)
+	e.signIn(t)
+	for _, path := range []string{"/ui/api/releases", "/ui/api/search?t=search&q=quartz"} {
+		var rows struct {
+			Items []struct {
+				ID           int64           `json:"id"`
+				Freeleech    json.RawMessage `json:"freeleech"`
+				DoubleUpload json.RawMessage `json:"double_upload"`
+			} `json:"items"`
+		}
+		e.get(t, path, &rows)
+		got := map[int64][2]string{}
+		for _, row := range rows.Items {
+			got[row.ID] = [2]string{string(row.Freeleech), string(row.DoubleUpload)}
+		}
+		for id, want := range map[int64][2]string{1: {"true", "false"}, 2: {"false", "true"}, 3: {"null", "null"}} {
+			if got[id] != want {
+				t.Errorf("%s release %d: freeleech and double_upload = %q, want %q", path, id, got[id], want)
+			}
+		}
+	}
+}
+
+func TestSearchValidationNamesFieldAndFormat(t *testing.T) {
+	e := setup(t)
+	e.signIn(t)
+	for _, tc := range []struct {
+		param, field, format string
+	}{
+		{"tvdbid=x", "TVDB id", "whole number"},
+		{"ep=x", "Episode", "MM/DD"},
+	} {
+		res, body := e.do(t, "GET", "/ui/api/search?t=tvsearch&"+tc.param, "")
+		var reply struct {
+			Error string `json:"error"`
+		}
+		if err := json.Unmarshal([]byte(body), &reply); err != nil {
+			t.Fatalf("%s: %v", tc.param, err)
+		}
+		if res.StatusCode != http.StatusBadRequest || !strings.Contains(reply.Error, tc.field) || !strings.Contains(reply.Error, tc.format) {
+			t.Errorf("%s: %d %q, want HTTP 400 naming %s and %s", tc.param, res.StatusCode, reply.Error, tc.field, tc.format)
+		}
 	}
 }
 

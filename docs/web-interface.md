@@ -68,13 +68,13 @@ Select a release to see its detail page. The header has the title, its status an
 
 The page has three tabs:
 
-- **Titles** shows the title as the site wrote it and each rendered form: season and episode, air date, season pack and one-off. A release that is matched to an umbrella series also shows its umbrella episode.
+- **Titles** shows the title as the site wrote it and each rendered form: season and episode, air date, season pack and one-off. A release that is matched to an umbrella series also shows its umbrella episode. If a title was not recognised, this tab explains why.
 - **Parsed** shows what the parser read: name, episode title, season, episode, pack, air date, year, country, resolution, source, codec and group. A value that was filled from a default is marked "assumed". See [How titles are normalised](title-normalisation.md).
-- **Record** shows the torrent id, infohash, category, uploader, freeleech and double-upload flags, when it was first and last seen, when it went, any imported seeder counts and a link to the site's page.
+- **Record** shows the torrent id, TMDB id, infohash, category, uploader, freeleech, double-upload and internal flags, when it was first and last seen, when it went, any imported seeder counts and a link to the site's page.
 
 ## Search
 
-Search runs the query a Torznab client would run, against the same code, and shows the items it would be given. Choose the function (`tvsearch` or `search`) and fill in the query, TVDB id, season and episode as for the [Torznab API](torznab-api.md). The table shows each item's title, form (`standard`, `daily`, `pack`, `oneoff`, `umbrella` or `raw`), category, TVDB id, size and publication time. A search reads the store and sends nothing to the site.
+Search runs the query a Torznab client would run, against the same code, and shows the items it would be given. Choose the function (`tvsearch` or `search`) and fill in the query, TVDB id, season and episode as for the [Torznab API](torznab-api.md). The table shows each item's title, form (`standard`, `daily`, `pack`, `oneoff`, `umbrella` or `raw`), category, TVDB id, size and publication time. It marks releases that the site labels as internal. A search reads the store and sends nothing to the site.
 
 ## Catalogue
 
