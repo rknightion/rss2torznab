@@ -149,9 +149,12 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
             return (
               <Row key={it.guid} href={href}>
                 <Cell>
-                  <IdLink href={href} title={it.guid}>
-                    {it.title}
-                  </IdLink>
+                  <div className="flex items-center gap-2">
+                    <IdLink href={href} title={it.guid}>
+                      {it.title}
+                    </IdLink>
+                    {it.internal ? <span className="shrink-0 rounded-sm bg-info-soft px-1.5 text-xs text-info">Internal</span> : null}
+                  </div>
                 </Cell>
                 <Cell>{it.form}</Cell>
                 <Cell className="font-mono text-xs tabular-nums">{it.category}</Cell>

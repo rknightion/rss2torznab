@@ -288,12 +288,13 @@ func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request) {
 		"release": s.releaseView(h),
 		"forms":   s.forms(h),
 		"parsed": map[string]any{
-			"ok": p.OK, "name": p.Name, "episode_title": p.EpisodeTitle, "country": p.Country, "season": p.Season,
+			"ok": p.OK, "reason": p.Reason, "name": p.Name, "episode_title": p.EpisodeTitle, "country": p.Country, "season": p.Season,
 			"episode_from": p.EpisodeFrom, "episode_to": p.EpisodeTo, "air_date": airDate, "year": p.Year, "is_pack": p.IsPack,
 			"resolution": p.Resolution, "source": p.Source, "codec": p.Codec, "group": p.Group, "defaulted": defaulted,
 		},
 		"category_id": rel.CategoryID, "uploader": rel.Uploader, "info_url": webURL(rel.InfoURL),
-		"freeleech": rel.Freeleech, "double_upload": rel.DoubleUpload, "infohash": rel.Infohash, "tvdb_source": rel.TVDBSource,
+		"freeleech": rel.Freeleech, "double_upload": rel.DoubleUpload, "internal": rel.Internal,
+		"infohash": rel.Infohash, "tvdb_source": rel.TVDBSource, "tmdb_id": rel.TMDBID,
 		"first_seen_at": when(rel.FirstSeenAt), "last_seen_at": when(rel.LastSeenAt), "seen_count": rel.SeenCount,
 	}
 	if rel.GoneAt != nil {
@@ -332,6 +333,7 @@ type searchItem struct {
 	SizeBytes   int64      `json:"size_bytes"`
 	PublishedAt *time.Time `json:"published_at"`
 	TVDBID      *int64     `json:"tvdb_id"`
+	Internal    *bool      `json:"internal"`
 }
 
 // handleSearch runs a Torznab query and returns the items /api would, for checking what Prowlarr and
@@ -367,7 +369,7 @@ func (s *Server) searchItem(it search.Item) searchItem {
 		form = "raw"
 	}
 	return searchItem{ID: it.Release.TorrentID, Title: it.Title, Form: form, GUID: it.GUID(), Category: cat,
-		SizeBytes: it.Release.SizeBytes, PublishedAt: when(it.Release.PublishedAt), TVDBID: it.Release.TVDBID}
+		SizeBytes: it.Release.SizeBytes, PublishedAt: when(it.Release.PublishedAt), TVDBID: it.Release.TVDBID, Internal: it.Release.Internal}
 }
 
 type seriesView struct {

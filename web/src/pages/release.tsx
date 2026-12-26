@@ -120,6 +120,15 @@ function Pairs({ rows }: { rows: [string, React.ReactNode][] }) {
 
 const FORM_WORDS: { [form: string]: string } = { standard: "Season and episode", daily: "Air date", pack: "Season pack", oneoff: "One-off" }
 
+// Meanings of the parser's reason codes, as described in docs/title-normalisation.md.
+const PARSE_REASONS: Record<string, string> = {
+  "pack-phrase": "The title describes a pack of different programmes.",
+  "no-marker": "The title has no episode marker, date, year or bracket.",
+  "empty-name": "There is no series name before the title marker.",
+  "series-episode-no-date": "The title names a season and an episode title, but gives no episode number or air date and is not a season pack.",
+  "no-form": "The title has a marker, but no usable episode number, season pack, air date or year.",
+}
+
 function Titles({ data }: { data: ReleaseDetail }) {
   const rows: [string, React.ReactNode][] = [["As the site wrote it", data.release.raw_title]]
   for (const f of data.forms) rows.push([FORM_WORDS[f.form] ?? f.form, f.title])
@@ -128,8 +137,8 @@ function Titles({ data }: { data: ReleaseDetail }) {
   return (
     <>
       <Pairs rows={rows} />
-      {data.forms.length === 0 ? (
-        <p className="mt-5 text-sm text-ink-muted">This title was not recognised, so it is served exactly as the site wrote it.</p>
+      {!data.parsed.ok ? (
+        <p className="mt-5 text-sm text-ink-muted">This title was not recognised. {PARSE_REASONS[data.parsed.reason]}</p>
       ) : null}
     </>
   )
@@ -180,6 +189,8 @@ function Record({ data }: { data: ReleaseDetail }) {
         ["Uploader", data.uploader ?? <span className="text-ink-muted">anonymous</span>],
         ["Freeleech", flag(data.freeleech)],
         ["Double upload", flag(data.double_upload)],
+        ["Internal", flag(data.internal)],
+        ["TMDB id", text(data.tmdb_id)],
         ["First seen", absolute(data.first_seen_at)],
         ["Last seen", absolute(data.last_seen_at)],
         ["Gone since", data.gone_at ? absolute(data.gone_at) : <span className="text-ink-muted">still listed</span>],

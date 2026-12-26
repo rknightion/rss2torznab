@@ -56,6 +56,7 @@ export interface ReleaseDetail {
   forms: { form: string; title: string }[]
   parsed: {
     ok: boolean
+    reason: string
     name: string
     episode_title: string
     country: string
@@ -76,8 +77,10 @@ export interface ReleaseDetail {
   info_url: string
   freeleech: boolean | null
   double_upload: boolean | null
+  internal: boolean | null
   infohash: string | null
   tvdb_source: string
+  tmdb_id: number | null
   first_seen_at: string | null
   last_seen_at: string | null
   seen_count: number
@@ -96,6 +99,7 @@ export interface SearchPage {
     size_bytes: number
     published_at: string | null
     tvdb_id: number | null
+    internal: boolean | null
   }[]
   total: number
   offset: number
