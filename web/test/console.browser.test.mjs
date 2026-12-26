@@ -206,3 +206,28 @@ for (const view of ["releases", "search?t=tvsearch"]) {
     }
   })
 }
+
+test("a gone row download keeps focus without adding a Tab stop", { timeout: 30_000 }, async (t) => {
+  let gone = false
+  const { page, go } = await consolePage(t, (route, url) => {
+    if (url.pathname.endsWith("/torrent")) {
+      gone = true
+      return route.fulfill({ status: 404, json: { error: "Gone" } })
+    }
+    const item = gone ? { ...release, status: { status: "retired", note: "Gone" } } : release
+    return route.fulfill({ json: { items: [item], total: 1, page_size: 100 } })
+  })
+  await go("releases")
+  const button = page.getByRole("button", { name: `Download torrent for ${release.title}` })
+  await pressEnter(page, button)
+  const unavailable = button.and(page.getByTitle("The site no longer has this torrent."))
+  await unavailable.waitFor()
+  assert.equal(await unavailable.isDisabled(), true)
+  assert.equal(await unavailable.evaluate((el) => el === document.activeElement), true, "the now-unavailable row lost focus")
+
+  await page.keyboard.press("Shift+Tab")
+  const title = page.getByRole("link", { name: release.title, exact: true })
+  assert.equal(await title.evaluate((el) => el === document.activeElement), true)
+  await page.keyboard.press("Tab")
+  assert.equal(await unavailable.evaluate((el) => el === document.activeElement), false, "a gone download became a Tab stop")
+})
