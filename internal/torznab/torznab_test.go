@@ -640,7 +640,7 @@ func TestDownload(t *testing.T) {
 		{"auth failed class: 503", tracker.Response{Class: tracker.ClassAuthFailed}, nil, 503, ""},
 		{"transient: 502", tracker.Response{Class: tracker.ClassTransient}, nil, 502, ""},
 		{"transport error: 502", tracker.Response{}, fmt.Errorf("connection reset"), 502, ""},
-		{"rate limited with Retry-After: 429", tracker.Response{Class: tracker.ClassRateLimited, Header: http.Header{"Retry-After": {"120"}}}, nil, 429, "120"},
+		{"rate limited with gate deadline: 429", tracker.Response{Class: tracker.ClassRateLimited, BlockedUntil: now.Add(2 * time.Minute)}, nil, 429, "120"},
 		{"challenge without a header: 429", tracker.Response{Class: tracker.ClassChallenge}, nil, 429, "1800"},
 		{"not a torrent: 429 as a block page", tracker.Response{Status: 200, Class: tracker.ClassOK, Body: []byte("<html>")}, nil, 429, "1800"},
 	} {

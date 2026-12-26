@@ -23,8 +23,7 @@ const (
 	fetchBudget = 90 * time.Second
 	// ShutdownGrace is how long an in-flight download fetch may run after shutdown starts.
 	ShutdownGrace = 10 * time.Second
-	// pushbackRetry is the Retry-After for a site push-back that carried no time of its own. The next
-	// request meets the gate's block and gets the exact remaining time.
+	// pushbackRetry is the fallback Retry-After when there is no gate deadline.
 	pushbackRetry = 30 * time.Minute
 	// refusedFor is how long a release the site refused is answered without asking the site again.
 	refusedFor    = time.Hour
@@ -374,20 +373,12 @@ func (s *Server) fetchTorrent(parent context.Context, id int64) outcome {
 	case tracker.ClassAuthFailed:
 		return outcome{status: http.StatusServiceUnavailable, metric: "auth_failed"}
 	case tracker.ClassRateLimited, tracker.ClassChallenge, tracker.ClassBlockPage:
-		return outcome{status: http.StatusTooManyRequests, retryAfter: retryAfter(resp.Header, s.cfg.Now()), metric: "pushback"}
+		retry := pushbackRetry
+		if !resp.BlockedUntil.IsZero() {
+			retry = resp.BlockedUntil.Sub(s.cfg.Now())
+		}
+		return outcome{status: http.StatusTooManyRequests, retryAfter: retry, metric: "pushback"}
 	default:
 		return outcome{status: http.StatusBadGateway, metric: "transient"}
 	}
-}
-
-// retryAfter reads Retry-After (seconds or an HTTP date), or falls back to pushbackRetry.
-func retryAfter(h http.Header, now time.Time) time.Duration {
-	v := h.Get("Retry-After")
-	if n, ok := nonNeg(v); ok {
-		return time.Duration(n) * time.Second
-	}
-	if t, err := http.ParseTime(v); err == nil && t.After(now) {
-		return t.Sub(now)
-	}
-	return pushbackRetry
 }

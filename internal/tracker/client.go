@@ -168,20 +168,15 @@ func (c *Client) Do(ctx context.Context, p Purpose, url string, maxWait time.Dur
 	defer cancel()
 
 	resp, truncated, ok := c.fetch(rctx, url, bodyCap)
-	if !ok {
-		if ctx.Err() != nil { // the caller gave up; that says nothing about the site
-			return Response{}, ctx.Err()
-		}
-		if resp.Status < 300 {
-			resp.Class = ClassTransient // a 2xx whose body failed says nothing about the site
-		} else {
-			// The status line and headers arrived, so the status still counts.
-			resp.Class = c.classify(p, resp, false, accept)
-			c.applyGateEffect(ctx, p, url, resp)
-		}
+	if !ok && ctx.Err() != nil { // the caller gave up; that says nothing about the site
+		return Response{}, ctx.Err()
+	}
+	if !ok && resp.Status < 300 {
+		resp.Class = ClassTransient // a 2xx whose body failed says nothing about the site
 	} else {
+		// If the body failed but the status line and headers arrived, the error status still counts.
 		resp.Class = c.classify(p, resp, truncated, accept)
-		c.applyGateEffect(ctx, p, url, resp)
+		resp.BlockedUntil = c.applyGateEffect(ctx, p, url, resp)
 	}
 	took := time.Since(began)
 	class := semconv.TrackerReplyClassKey.String(resp.Class.String())
@@ -364,7 +359,7 @@ func (c *Client) retryAfter(h http.Header) time.Duration {
 	return 0
 }
 
-func (c *Client) applyGateEffect(ctx context.Context, p Purpose, url string, r Response) {
+func (c *Client) applyGateEffect(ctx context.Context, p Purpose, url string, r Response) time.Time {
 	switch r.Class {
 	case ClassOK:
 		if p == PurposeDownload {
@@ -374,9 +369,9 @@ func (c *Client) applyGateEffect(ctx context.Context, p Purpose, url string, r R
 		}
 		c.gate.Success(ctx)
 	case ClassBlockPage, ClassChallenge, ClassError:
-		c.gate.Fail(ctx, r.Class.String())
+		return c.gate.Fail(ctx, r.Class.String())
 	case ClassRateLimited:
-		c.gate.RateLimited(ctx, c.retryAfter(r.Header))
+		return c.gate.RateLimited(ctx, c.retryAfter(r.Header))
 	case ClassAuthFailed:
 		slog.Default().ErrorContext(ctx, "tracker rejected the credentials; all requests stop until the config changes", "status", r.Status)
 		c.gate.AuthFail(ctx)
@@ -391,9 +386,10 @@ func (c *Client) applyGateEffect(ctx context.Context, p Purpose, url string, r R
 		}
 		c.mu.Unlock()
 		if many {
-			c.gate.Fail(ctx, r.Class.String())
+			return c.gate.Fail(ctx, r.Class.String())
 		}
 	case ClassGone, ClassTransient:
 		// no gate effect
 	}
+	return time.Time{}
 }
