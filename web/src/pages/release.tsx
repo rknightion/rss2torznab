@@ -43,6 +43,7 @@ export function ReleasePage({ id }: { id: string }) {
             <div className="flex flex-col gap-1">
               <h2 className="font-mono text-lg font-medium break-all">{r.title}</h2>
               <StatusWord
+                data-surface={r.status.note ? "workspace" : undefined}
                 className={r.status.note ? "self-start rounded-md bg-surface py-1 pr-2 pl-1" : "self-start"}
                 status={r.status.status}
                 note={r.status.note}
