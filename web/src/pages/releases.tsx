@@ -22,6 +22,7 @@ const STATES = [
 ] as const
 
 export function ReleasesPage({ params, totals, now }: { params: URLSearchParams; totals?: Status["totals"]; now: number }) {
+  const searchInput = React.useRef<HTMLInputElement>(null)
   const page = parsePage(params.get("page"))
   const state = params.get("state") ?? ""
   const query = new URLSearchParams(params)
@@ -67,7 +68,7 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
         />
       ) : null}
       <FilterRow summary={d && !waitingForValidPage ? `${plural(d.total, "release")} · ${freshness(list.at, list.refreshing)}` : undefined}>
-        <SearchField label="Search titles" value={params.get("q") ?? ""} onSearch={(q) => set({ q }, true)} />
+        <SearchField inputRef={searchInput} label="Search titles" value={params.get("q") ?? ""} onSearch={(q) => set({ q }, true)} />
         <TabsList aria-label="State">
           {STATES.map(([value, label]) => (
             <TabsTrigger key={value} value={value}>
@@ -84,7 +85,14 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
           {options(d?.sources, params.get("source"))}
         </NativeSelect>
         {tvdb ? (
-          <Button variant="outline" size="sm" onClick={() => set({ tvdb: undefined })}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              searchInput.current?.focus()
+              set({ tvdb: undefined })
+            }}
+          >
             Clear series {d?.series || tvdb}
           </Button>
         ) : null}
@@ -105,7 +113,13 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
         ) : filtered ? (
           <Message
             action={
-              <Button variant="outline" onClick={() => navigate(link("releases"))}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  searchInput.current?.focus()
+                  navigate(link("releases"))
+                }}
+              >
                 Clear filters
               </Button>
             }

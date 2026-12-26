@@ -56,7 +56,15 @@ export function TorrentDownloadAlert({
       status="fail"
       className={className}
       actions={
-        <Button type="button" variant="outline" size="sm" onClick={onDismiss}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={(e) => {
+            e.currentTarget.closest("main")?.focus()
+            onDismiss()
+          }}
+        >
           Dismiss
         </Button>
       }

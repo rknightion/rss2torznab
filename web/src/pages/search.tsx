@@ -165,7 +165,9 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
           })}
         </DataTable>
       )}
-      {showResults && d ? <Pager page={page} pageSize={d.page_size} total={d.total} href={(p) => withParams("search", params, { page: p })} /> : null}
+      {ran && d && (showResults || res.stale || waitingForValidPage) ? (
+        <Pager page={page} pageSize={d.page_size} total={d.total} loading={!showResults} href={(p) => withParams("search", params, { page: p })} />
+      ) : null}
     </div>
   )
 }
