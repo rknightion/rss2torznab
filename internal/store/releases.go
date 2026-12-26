@@ -261,33 +261,27 @@ func (s *Store) UpsertFeedItems(ctx context.Context, rs []model.Release, keys Ke
 				tvdbClause, tvdbArgs = ", tvdb_id = ?, tvdb_source = ?", []any{*r.TVDBID, r.TVDBSource}
 			}
 		}
+		sourceClause := ""
+		args := []any{r.RawTitle, intArg(r.CategoryID), r.CategoryName, r.Type, r.SizeBytes, r.Uploader, r.PublishedAt.Unix(),
+			r.InfoURL, boolArg(r.Freeleech), boolArg(r.DoubleUpload)}
 		switch {
 		case e.source == "import":
-			args := []any{r.RawTitle, intArg(r.CategoryID), r.CategoryName, r.Type, r.SizeBytes, r.Uploader, r.PublishedAt.Unix(),
-				r.InfoURL, boolArg(r.Freeleech), boolArg(r.DoubleUpload), r.Source, r.LastSeenAt.Unix()}
-			args = append(args, tvdbArgs...)
-			args = append(args, keyArgs(k)...)
-			args = append(args, r.TorrentID)
-			// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
-			_, err = tx.ExecContext(ctx, `UPDATE releases SET raw_title = ?, category_id = ?, category_name = ?, type = ?,
- size_bytes = ?, uploader = ?, published_at = ?, info_url = ?, freeleech = ?, double_upload = ?, source = ?,
- last_seen_at = ?, seen_count = seen_count + 1, gone_at = NULL`+tvdbClause+`, `+keySet+` WHERE torrent_id = ?`, args...)
+			sourceClause = ", source = ?"
+			args = append(args, r.Source)
 			st.Merged++
 		case e.rawTitle != r.RawTitle:
-			args := []any{r.RawTitle, r.LastSeenAt.Unix()}
-			args = append(args, tvdbArgs...)
-			args = append(args, keyArgs(k)...)
-			args = append(args, r.TorrentID)
-			// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
-			_, err = tx.ExecContext(ctx, `UPDATE releases SET raw_title = ?, last_seen_at = ?, seen_count = seen_count + 1, gone_at = NULL`+tvdbClause+`, `+keySet+` WHERE torrent_id = ?`, args...)
 			st.Renamed++
 		default:
-			args := append([]any{r.LastSeenAt.Unix()}, tvdbArgs...)
-			args = append(args, r.TorrentID)
-			// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
-			_, err = tx.ExecContext(ctx, `UPDATE releases SET last_seen_at = ?, seen_count = seen_count + 1, gone_at = NULL`+tvdbClause+` WHERE torrent_id = ?`, args...)
 			st.Seen++
 		}
+		args = append(args, r.LastSeenAt.Unix())
+		args = append(args, tvdbArgs...)
+		args = append(args, keyArgs(k)...)
+		args = append(args, r.TorrentID)
+		// #nosec G202 -- only constant clauses are joined; every value is a bound parameter
+		_, err = tx.ExecContext(ctx, `UPDATE releases SET raw_title = ?, category_id = ?, category_name = ?, type = ?,
+ size_bytes = ?, uploader = ?, published_at = ?, info_url = ?, freeleech = ?, double_upload = ?`+sourceClause+`,
+ last_seen_at = ?, seen_count = seen_count + 1, gone_at = NULL`+tvdbClause+`, `+keySet+` WHERE torrent_id = ?`, args...)
 		if err != nil {
 			return st, fmt.Errorf("upsert feed %d: %w", r.TorrentID, err)
 		}
