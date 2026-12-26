@@ -821,3 +821,250 @@ func TestInternalFlagPersistenceAndUpserts(t *testing.T) {
 	assertInternal(2, &yes)
 	assertInternal(3, &no)
 }
+
+func TestFeedUpsertRefreshesMetadataAndKeys(t *testing.T) {
+	ctx := context.Background()
+	s, _ := open(t)
+
+	intPtr := func(v int) *int { return &v }
+	int64Ptr := func(v int64) *int64 { return &v }
+	strPtr := func(v string) *string { return &v }
+	boolPtr := func(v bool) *bool { return &v }
+
+	keysFromTitleAndType := func(r model.Release) model.Keys {
+		k := keysFromTitle(r)
+		if r.Type == "Season" {
+			k.IsPack = true
+			k.Forms = model.FormPack
+		}
+		return k
+	}
+
+	seed1 := rel(1, "First Program S01E01")
+	seed1.CategoryID = intPtr(10)
+	seed1.CategoryName = "TV"
+	seed1.Type = "HD1080p"
+	seed1.SizeBytes = 1 << 30
+	seed1.Uploader = strPtr("alice")
+	seed1.PublishedAt = t0
+	seed1.InfoURL = "https://tracker.example.invalid/1"
+	seed1.Freeleech = boolPtr(true)
+	seed1.DoubleUpload = boolPtr(false)
+
+	seed2 := rel(2, "Second Program S01E01")
+	seed2.CategoryID = intPtr(10)
+	seed2.CategoryName = "TV"
+	seed2.Type = "HD1080p"
+	seed2.SizeBytes = 1 << 30
+	seed2.Uploader = strPtr("alice")
+	seed2.PublishedAt = t0
+	seed2.InfoURL = "https://tracker.example.invalid/2"
+	seed2.Freeleech = boolPtr(true)
+	seed2.DoubleUpload = boolPtr(false)
+
+	if st, err := s.UpsertFeedItems(ctx, []model.Release{seed1, seed2}, keysFromTitleAndType); err != nil || st.New != 2 {
+		t.Fatalf("seed feed: %+v %v", st, err)
+	}
+
+	imp1 := rel(1, "First Program S01E01")
+	imp1.Internal = boolPtr(true)
+	imp1.Infohash = strPtr(strings.Repeat("11", 20))
+	imp1.Snapshot = &model.Snapshot{Seeders: 7, Leechers: 2, Completed: 5, ObservedAt: t0}
+	imp1.TMDBID = int64Ptr(555)
+	imp1.TVDBID = int64Ptr(999)
+	imp1.TVDBSource = model.TVDBSourceImport
+
+	imp2 := rel(2, "Second Program S01E01")
+	imp2.Internal = boolPtr(false)
+	imp2.Infohash = strPtr(strings.Repeat("22", 20))
+	imp2.Snapshot = &model.Snapshot{Seeders: 9, Leechers: 1, Completed: 3, ObservedAt: t0}
+	imp2.TMDBID = int64Ptr(666)
+	imp2.TVDBID = int64Ptr(888)
+	imp2.TVDBSource = model.TVDBSourceImport
+
+	if st, err := s.UpsertImported(ctx, []model.Release{imp1, imp2}, keysFromTitleAndType); err != nil || st.Filled != 2 {
+		t.Fatalf("fill import fields: %+v %v", st, err)
+	}
+
+	t.Run("unchanged title", func(t *testing.T) {
+		upd := rel(1, "First Program S01E01")
+		upd.CategoryID = intPtr(20)
+		upd.CategoryName = "Boxset"
+		upd.Type = "Season"
+		upd.SizeBytes = 2 << 30
+		upd.Uploader = strPtr("bob")
+		upd.PublishedAt = t0.Add(5 * time.Minute)
+		upd.InfoURL = "https://tracker.example.invalid/1/updated"
+		upd.Freeleech = nil
+		upd.DoubleUpload = boolPtr(true)
+		upd.LastSeenAt = t0.Add(time.Hour)
+
+		st, err := s.UpsertFeedItems(ctx, []model.Release{upd}, keysFromTitleAndType)
+		if err != nil || st.Seen != 1 || st.Renamed != 0 || st.Merged != 0 {
+			t.Fatalf("upsert unchanged: %+v %v", st, err)
+		}
+
+		h, err := s.Get(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := h.Release
+		if got.CategoryID == nil || *got.CategoryID != 20 || got.CategoryName != "Boxset" || got.Type != "Season" ||
+			got.SizeBytes != 2<<30 || got.Uploader == nil || *got.Uploader != "bob" ||
+			!got.PublishedAt.Equal(t0.Add(5*time.Minute)) || got.InfoURL != "https://tracker.example.invalid/1/updated" ||
+			got.Freeleech != nil || got.DoubleUpload == nil || !*got.DoubleUpload {
+			t.Fatalf("metadata not refreshed: %+v", got)
+		}
+		if !h.Keys.IsPack || h.Keys.Forms != model.FormPack {
+			t.Fatalf("search keys not refreshed: %+v", h.Keys)
+		}
+		if !got.FirstSeenAt.Equal(t0) || got.SeenCount != 2 ||
+			got.Internal == nil || !*got.Internal ||
+			got.Infohash == nil || *got.Infohash != strings.Repeat("11", 20) ||
+			got.Snapshot == nil || got.Snapshot.Seeders != 7 ||
+			got.TMDBID == nil || *got.TMDBID != 555 ||
+			got.TVDBID == nil || *got.TVDBID != 999 || got.TVDBSource != model.TVDBSourceImport {
+			t.Fatalf("preserved fields changed: %+v", got)
+		}
+
+		if hits, err := s.Search(ctx, SearchQuery{Filter: Filter{Types: []string{"Season"}}}); err != nil || len(hits) != 1 || hits[0].Release.TorrentID != 1 {
+			t.Fatalf("search by updated type: hits=%+v err=%v", hits, err)
+		}
+		if hits, err := s.Search(ctx, SearchQuery{Filter: Filter{Types: []string{"HD1080p"}}}); err != nil || len(hits) != 1 || hits[0].Release.TorrentID != 2 {
+			t.Fatalf("search by old type still matched release 1: hits=%+v err=%v", hits, err)
+		}
+		if hits, err := s.Search(ctx, SearchQuery{Filter: Filter{ExcludeCategoryIDs: []int{20}}}); err != nil || len(hits) != 1 || hits[0].Release.TorrentID != 2 {
+			t.Fatalf("exclude updated category id: hits=%+v err=%v", hits, err)
+		}
+	})
+
+	t.Run("changed title", func(t *testing.T) {
+		upd := rel(2, "Second Program Renamed S02E01")
+		upd.CategoryID = intPtr(30)
+		upd.CategoryName = "Packs"
+		upd.Type = "Season"
+		upd.SizeBytes = 3 << 30
+		upd.Uploader = nil
+		upd.PublishedAt = t0.Add(10 * time.Minute)
+		upd.InfoURL = "https://tracker.example.invalid/2/updated"
+		upd.Freeleech = boolPtr(false)
+		upd.DoubleUpload = boolPtr(true)
+		upd.LastSeenAt = t0.Add(2 * time.Hour)
+
+		st, err := s.UpsertFeedItems(ctx, []model.Release{upd}, keysFromTitleAndType)
+		if err != nil || st.Renamed != 1 || st.Seen != 0 || st.Merged != 0 {
+			t.Fatalf("upsert renamed: %+v %v", st, err)
+		}
+
+		h, err := s.Get(ctx, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := h.Release
+		if got.RawTitle != "Second Program Renamed S02E01" ||
+			got.CategoryID == nil || *got.CategoryID != 30 || got.CategoryName != "Packs" || got.Type != "Season" ||
+			got.SizeBytes != 3<<30 || got.Uploader != nil ||
+			!got.PublishedAt.Equal(t0.Add(10*time.Minute)) || got.InfoURL != "https://tracker.example.invalid/2/updated" ||
+			got.Freeleech == nil || *got.Freeleech || got.DoubleUpload == nil || !*got.DoubleUpload {
+			t.Fatalf("metadata not refreshed on rename: %+v", got)
+		}
+		if h.Keys.NameFold != " second program renamed " || !h.Keys.IsPack || h.Keys.Forms != model.FormPack {
+			t.Fatalf("search keys not refreshed on rename: %+v", h.Keys)
+		}
+		if !got.FirstSeenAt.Equal(t0) || got.SeenCount != 2 ||
+			got.Internal == nil || *got.Internal ||
+			got.Infohash == nil || *got.Infohash != strings.Repeat("22", 20) ||
+			got.Snapshot == nil || got.Snapshot.Seeders != 9 ||
+			got.TMDBID == nil || *got.TMDBID != 666 ||
+			got.TVDBID == nil || *got.TVDBID != 888 || got.TVDBSource != model.TVDBSourceImport {
+			t.Fatalf("preserved fields changed on rename: %+v", got)
+		}
+	})
+}
+
+func TestFeedUpsertClearsStaleCatalogueTVDBOnUnmatchedRename(t *testing.T) {
+	ctx := context.Background()
+	int64Ptr := func(v int64) *int64 { return &v }
+
+	t.Run("with stored catalogue", func(t *testing.T) {
+		s, _ := open(t)
+		catSeries := []Series{
+			{TVDBID: 100, TMDBID: 0, Title: "Show A", SeriesType: "standard", TitlesFold: []string{" show a "}},
+			{TVDBID: 200, TMDBID: 555, Title: "Show B", SeriesType: "standard", TitlesFold: []string{" show b "}},
+		}
+		if _, err := s.ReplaceCatalogueUmbrellaAndTVDB(ctx, catSeries, nil, t0, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		// 1: catalogue name match -> will be renamed to unmatched title (should clear).
+		r1 := rel(1, "Show A S01E01")
+		r1.TVDBID, r1.TVDBSource = int64Ptr(100), model.TVDBSourceCatalogue
+		// 2: imported id -> will be renamed to unmatched title (should keep).
+		r2 := rel(2, "Show A S01E02")
+		r2.TVDBID, r2.TVDBSource = int64Ptr(999), model.TVDBSourceImport
+		// 3: TMDB-resolved id -> will be renamed to unmatched title (should keep).
+		r3 := rel(3, "Show A S01E03")
+		r3.TMDBID = int64Ptr(555)
+		r3.TVDBID, r3.TVDBSource = int64Ptr(200), model.TVDBSourceCatalogue
+		// 4: catalogue name match -> poll with unchanged title and nil TVDBID (should keep).
+		r4 := rel(4, "Show A S01E04")
+		r4.TVDBID, r4.TVDBSource = int64Ptr(100), model.TVDBSourceCatalogue
+		// 5: catalogue name match -> renamed to matched title Show B (should update to 200).
+		r5 := rel(5, "Show A S01E05")
+		r5.TVDBID, r5.TVDBSource = int64Ptr(100), model.TVDBSourceCatalogue
+
+		if _, err := s.UpsertFeedItems(ctx, []model.Release{r1, r2, r3, r4, r5}, keysFromTitle); err != nil {
+			t.Fatal(err)
+		}
+
+		u1 := rel(1, "Unmatched Release S01E01")
+		u2 := rel(2, "Unmatched Release S01E02")
+		u3 := rel(3, "Unmatched Release S01E03")
+		u4 := rel(4, "Show A S01E04")
+		u5 := rel(5, "Show B S01E05")
+		u5.TVDBID, u5.TVDBSource = int64Ptr(200), model.TVDBSourceCatalogue
+
+		if _, err := s.UpsertFeedItems(ctx, []model.Release{u1, u2, u3, u4, u5}, keysFromTitle); err != nil {
+			t.Fatal(err)
+		}
+
+		h1, _ := s.Get(ctx, 1)
+		if h1.Release.TVDBID != nil || h1.Release.TVDBSource != "" {
+			t.Fatalf("release 1 unmatched rename kept stale catalogue tvdb: (%v, %q), want (nil, \"\")", h1.Release.TVDBID, h1.Release.TVDBSource)
+		}
+		h2, _ := s.Get(ctx, 2)
+		if h2.Release.TVDBID == nil || *h2.Release.TVDBID != 999 || h2.Release.TVDBSource != model.TVDBSourceImport {
+			t.Fatalf("release 2 import tvdb changed: (%v, %q), want (999, %q)", h2.Release.TVDBID, h2.Release.TVDBSource, model.TVDBSourceImport)
+		}
+		h3, _ := s.Get(ctx, 3)
+		if h3.Release.TVDBID == nil || *h3.Release.TVDBID != 200 || h3.Release.TVDBSource != model.TVDBSourceCatalogue {
+			t.Fatalf("release 3 TMDB-resolved tvdb changed: (%v, %q), want (200, %q)", h3.Release.TVDBID, h3.Release.TVDBSource, model.TVDBSourceCatalogue)
+		}
+		h4, _ := s.Get(ctx, 4)
+		if h4.Release.TVDBID == nil || *h4.Release.TVDBID != 100 || h4.Release.TVDBSource != model.TVDBSourceCatalogue {
+			t.Fatalf("release 4 unchanged-title tvdb changed: (%v, %q), want (100, %q)", h4.Release.TVDBID, h4.Release.TVDBSource, model.TVDBSourceCatalogue)
+		}
+		h5, _ := s.Get(ctx, 5)
+		if h5.Release.TVDBID == nil || *h5.Release.TVDBID != 200 || h5.Release.TVDBSource != model.TVDBSourceCatalogue {
+			t.Fatalf("release 5 matched rename tvdb = (%v, %q), want (200, %q)", h5.Release.TVDBID, h5.Release.TVDBSource, model.TVDBSourceCatalogue)
+		}
+	})
+
+	t.Run("without stored catalogue", func(t *testing.T) {
+		s, _ := open(t)
+		r1 := rel(1, "Show A S01E01")
+		r1.TVDBID, r1.TVDBSource = int64Ptr(100), model.TVDBSourceCatalogue
+		if _, err := s.UpsertFeedItems(ctx, []model.Release{r1}, keysFromTitle); err != nil {
+			t.Fatal(err)
+		}
+
+		u1 := rel(1, "Unmatched Release S01E01")
+		if _, err := s.UpsertFeedItems(ctx, []model.Release{u1}, keysFromTitle); err != nil {
+			t.Fatal(err)
+		}
+		h1, _ := s.Get(ctx, 1)
+		if h1.Release.TVDBID == nil || *h1.Release.TVDBID != 100 || h1.Release.TVDBSource != model.TVDBSourceCatalogue {
+			t.Fatalf("release 1 without catalogue lost tvdb: (%v, %q), want (100, %q)", h1.Release.TVDBID, h1.Release.TVDBSource, model.TVDBSourceCatalogue)
+		}
+	})
+}
