@@ -391,3 +391,25 @@ func TestUnplacedReasons(t *testing.T) {
 		t.Errorf("got %d distinct unplaced reasons, want 5", len(seen))
 	}
 }
+
+func TestBareSeriesDashSuffix(t *testing.T) {
+	p := testProfile(t, nil)
+	tests := []struct {
+		raw       string
+		typ       string
+		wantName  string
+		wantEp    string
+		wantForms model.FormSet
+	}{
+		{"Station Nine - Series (1982) [SD VHSRip]", "SD Pack", "Station Nine", "", model.FormOneOff},
+		{"Station Nine - Series Finale (1982) [SD VHSRip]", "SD", "Station Nine", "Series Finale", model.FormOneOff},
+		{"World Series of Poker (29 Nov 2026) [720p mp4]", "HD720p", "World Series of Poker", "", model.FormDaily | model.FormOneOff},
+	}
+	for _, tt := range tests {
+		got := Parse(model.Release{RawTitle: tt.raw, Type: tt.typ}, p)
+		if !got.OK || got.Name != tt.wantName || got.EpisodeTitle != tt.wantEp || got.Forms != tt.wantForms {
+			t.Errorf("Parse(%q): OK=%v Name=%q EpTitle=%q Forms=%v; want OK=true Name=%q EpTitle=%q Forms=%v",
+				tt.raw, got.OK, got.Name, got.EpisodeTitle, got.Forms, tt.wantName, tt.wantEp, tt.wantForms)
+		}
+	}
+}
