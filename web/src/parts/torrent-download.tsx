@@ -31,6 +31,9 @@ export function TorrentDownloadCell({
         title={gone ? "The site no longer has this torrent." : "Download torrent"}
         busy={busy}
         disabled={gone || busy}
+        // Keep existing focus on a 404 without adding unavailable rows to the Tab order.
+        focusableWhenDisabled={busy || gone}
+        tabIndex={gone ? -1 : undefined}
         onClick={(e) => {
           e.stopPropagation()
           onDownload(id, title)
