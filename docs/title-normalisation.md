@@ -38,7 +38,7 @@ The country tag is added to standard, daily and pack names. `REPACK` is added to
 
 ## What the parser reads
 
-**Episode markers.** `S02E03`, `2x03`, and ranges such as `S01E01-E02`, `S01E01E02` or `s08e21-25` give a season and episode numbers. A range that runs backwards or spans more than 99 episodes is read as its first episode. `Series 3` and `S3` mark a season. `Series 2 Episode 3` is an episode, not a pack. An explicit `SxxEyy` marker wins over an earlier `Series N`, so `Harbour Series Cup S01E01` keeps its full name. A bracketed year before an episode marker, as in `Name (2024) S02E03`, becomes part of the series name.
+**Episode markers.** `S02E03`, `2x03`, and ranges such as `S01E01-E02`, `S01E01E02`, `S01E01E02E03` or `s08e21-25` give a season and episode numbers. A range that runs backwards or spans more than 99 episodes is read as its first episode. `Series 3` and `S3` mark a season. `Series 2 Episode 3` is an episode, not a pack. An explicit `SxxEyy` marker wins over an earlier `Series N`, so `Harbour Series Cup S01E01` keeps its full name, and a standalone bare `Series` marker is only read after ` - ` when no explicit or numbered season marker is present. A bracketed year before an episode or season marker, as in `Name (2024) S02E03` or `Name (2024) S02`, becomes part of the series name.
 
 **Season packs.** A `Series N` or `SN` title with no episode number is a pack when its site type has `pack: true`, or when nothing after the marker names an episode: no episode title and no single air date. Any other such title is one episode of that series. Its season is dropped because the episode is unknown, and it is served by air date, or left unplaced if it has none.
 

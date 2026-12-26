@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 4
+const Version = 5
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search), Reason (why it could not be placed) and the profile
@@ -65,17 +65,16 @@ var (
 	reRepackWord  = regexp.MustCompile(`(?i)\brepack\b`)
 	rePackPhrase  = regexp.MustCompile(`(?i)\b(?:daily|weekly|monthly|yearly|annual)\s+pack\b`)
 	reSpaces      = regexp.MustCompile(`\s+`)
-	reEp          = regexp.MustCompile(`(?i)\bs(\d{1,4})e(\d{1,4})(?:(?:-e?|e)(\d{1,4}))?\b`)
+	reEp          = regexp.MustCompile(`(?i)\bs(\d{1,4})e(\d{1,4})(?:(?:-e?|e)(\d{1,4}))*\b`)
 	reNxM         = regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{2,3})\b`)
 	reSeriesEp    = regexp.MustCompile(`(?i)^\s*(?:[-–—:,]\s*)?(?:episode|ep)\.?\s*(\d{1,4})\b`)
 	reSeriesN     = regexp.MustCompile(`(?i)\bseries\s+(\d{1,3})\b`)
-	reSeriesBare  = regexp.MustCompile(`(?i)\bseries\b`)
+	reSeriesBare  = regexp.MustCompile(`(?i)(\s[-–—]\sseries)(?:\s*$|\s+[-–—]|\s*[(\[]|\s+` + techTrail + `\b)`)
 	reSOnly       = regexp.MustCompile(`\bS(\d{1,3})\b`)
 	reParen       = regexp.MustCompile(`\(([^()\[\]]*)`)
 	reParenStart  = regexp.MustCompile(`(?i)^\s*(?:\d|(?:` + monthAlt + `)\b)`)
 	reParenDate   = regexp.MustCompile(`\([^()\[\]]*\b\d{4}\b[^()\[\]]*\)?`)
 	reParenYear   = regexp.MustCompile(`\(\s*((?:19|20)\d\d)\s*\)`)
-	reEpisodeMark = regexp.MustCompile(`(?i)\bs\d{1,4}e\d{1,4}\b|\b\d{1,2}x\d{2,3}\b|\bseries\s+\d{1,3}\b`)
 	reFourDigits  = regexp.MustCompile(`\b\d{4}\b`)
 	reYear        = regexp.MustCompile(`\b((?:19|20)\d\d)\b`)
 	reDayFirst    = regexp.MustCompile(`(?i)\b(\d{1,2})(?:st|nd|rd|th)?[\s-]+(` + monthAlt + `)\b\.?[\s-]+(\d{4})\b`)
@@ -120,8 +119,10 @@ type marker struct {
 }
 
 // findMarker returns the earliest place where the series name ends. An explicit episode marker
-// (SxxEyy or NxMM) wins over any "Series N", "SN" or "Series" earlier in the text: those are then
-// part of the series name ("World Series of Poker S01E01", "Agent S2 S01E01").
+// (SxxEyy or NxMM) wins over any "Series N", "SN" or " - Series" earlier in the text: those are
+// then part of the series name ("World Series of Poker S01E01", "Agent S2 S01E01"). Likewise
+// "Series N" and "SN" win over a bare " - Series", which only matches a standalone dash-suffixed
+// marker.
 func findMarker(s string) marker {
 	best := marker{kind: kindNone, pos: len(s) + 1}
 	consider := func(m marker) {
@@ -139,14 +140,19 @@ func findMarker(s string) marker {
 		explicit = true
 	}
 	if !explicit {
+		hasSeason := false
 		if m := reSeriesN.FindStringSubmatchIndex(s); m != nil {
 			consider(marker{kindSeriesN, m[0], m[1], submatches(s, m)})
-		}
-		if m := reSeriesBare.FindStringIndex(s); m != nil {
-			consider(marker{kind: kindSeriesBare, pos: m[0], end: m[1]})
+			hasSeason = true
 		}
 		if m := reSOnly.FindStringSubmatchIndex(s); m != nil {
 			consider(marker{kindSeasonOnly, m[0], m[1], submatches(s, m)})
+			hasSeason = true
+		}
+		if !hasSeason {
+			if m := reSeriesBare.FindStringSubmatchIndex(s); m != nil {
+				consider(marker{kind: kindSeriesBare, pos: m[2], end: m[3]})
+			}
 		}
 	}
 	if pos := findParenMarker(s); pos >= 0 {
@@ -189,7 +195,8 @@ func foldNameYear(s string) string {
 	var b strings.Builder
 	last := 0
 	for _, m := range reParenYear.FindAllStringSubmatchIndex(s, -1) {
-		if !reEpisodeMark.MatchString(s[m[1]:]) {
+		mk := findMarker(s[m[1]:])
+		if mk.kind != kindEp && mk.kind != kindSeriesN && mk.kind != kindSeasonOnly {
 			continue
 		}
 		b.WriteString(s[last:m[0]])
