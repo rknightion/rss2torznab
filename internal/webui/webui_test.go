@@ -404,6 +404,35 @@ func TestSearchReturnsWhatTorznabWould(t *testing.T) {
 	}
 }
 
+func TestReleaseRowsExposeRatioFlags(t *testing.T) {
+	e := setup(t)
+	searchtest.Seed(t, e.store,
+		searchtest.Spec{ID: 1, Name: "quartz", Freeleech: new(true), DoubleUpload: new(false)},
+		searchtest.Spec{ID: 2, Name: "quartz", Freeleech: new(false), DoubleUpload: new(true)},
+		searchtest.Spec{ID: 3, Name: "quartz"},
+	)
+	e.signIn(t)
+	for _, path := range []string{"/ui/api/releases", "/ui/api/search?t=search&q=quartz"} {
+		var rows struct {
+			Items []struct {
+				ID           int64           `json:"id"`
+				Freeleech    json.RawMessage `json:"freeleech"`
+				DoubleUpload json.RawMessage `json:"double_upload"`
+			} `json:"items"`
+		}
+		e.get(t, path, &rows)
+		got := map[int64][2]string{}
+		for _, row := range rows.Items {
+			got[row.ID] = [2]string{string(row.Freeleech), string(row.DoubleUpload)}
+		}
+		for id, want := range map[int64][2]string{1: {"true", "false"}, 2: {"false", "true"}, 3: {"null", "null"}} {
+			if got[id] != want {
+				t.Errorf("%s release %d: freeleech and double_upload = %q, want %q", path, id, got[id], want)
+			}
+		}
+	}
+}
+
 func TestSearchValidationNamesFieldAndFormat(t *testing.T) {
 	e := setup(t)
 	e.signIn(t)
