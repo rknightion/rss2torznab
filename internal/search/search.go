@@ -180,14 +180,13 @@ type Item struct {
 	Title   string
 	// Umbrella is the umbrella episode the release is served as, or nil.
 	Umbrella *store.UmbrellaEpisode
+	// rawForm preserves the originating form when a multi-form item falls back to raw text (Form = 0),
+	// so secondary forms keep their GUID suffix and never collide with the primary item.
+	rawForm model.FormSet
 }
 
-// FormName is the form query value of the item's download URL.
-func (i Item) FormName() string {
-	if i.Umbrella != nil {
-		return "umbrella"
-	}
-	switch i.Form {
+func formName(f model.FormSet) string {
+	switch f {
 	case model.FormDaily:
 		return "daily"
 	case model.FormPack:
@@ -199,6 +198,14 @@ func (i Item) FormName() string {
 	}
 }
 
+// FormName is the form query value of the item's download URL.
+func (i Item) FormName() string {
+	if i.Umbrella != nil {
+		return "umbrella"
+	}
+	return formName(i.Form)
+}
+
 var formOrder = []model.FormSet{model.FormStandard, model.FormDaily, model.FormPack, model.FormOneOff}
 
 // GUID is stable across polls and normaliser versions: the release's first form has the plain guid
@@ -208,10 +215,14 @@ func (i Item) GUID() string {
 	if e := i.Umbrella; e != nil {
 		return fmt.Sprintf("%s-umbrella-%d-S%02dE%02d", g, e.TVDBID, e.Season, e.Episode)
 	}
-	if i.Form == 0 || i.Form == firstForm(i.Keys.Forms) {
+	f := i.Form
+	if f == 0 {
+		f = i.rawForm
+	}
+	if f == 0 || f == firstForm(i.Keys.Forms) {
 		return g
 	}
-	return g + "-" + i.FormName()
+	return g + "-" + formName(f)
 }
 
 func firstForm(fs model.FormSet) model.FormSet {
@@ -718,8 +729,12 @@ func (s *Searcher) itemsFor(h store.Hit, pl plan) []itemPlan {
 	forms := chooseForms(pl.shape, h.Keys.Forms, seriesType, typed)
 	out := make([]itemPlan, 0, len(forms))
 	for _, f := range forms {
+		var rawForm model.FormSet
+		if len(forms) > 1 {
+			rawForm = f
+		}
 		out = append(out, itemPlan{
-			item: Item{Release: h.Release, Keys: h.Keys, Form: f, Title: h.Release.RawTitle},
+			item: Item{Release: h.Release, Keys: h.Keys, Form: f, Title: h.Release.RawTitle, rawForm: rawForm},
 			echo: echo,
 		})
 	}

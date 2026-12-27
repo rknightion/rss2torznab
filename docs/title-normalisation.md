@@ -12,7 +12,7 @@ This page explains how rss2torznab turns a house-style title such as `Show S02E0
 
 Sonarr ranks and imports releases by parsing their names. A tracker's own titles often put the date, extras and notes in places Sonarr does not read. rss2torznab keeps the raw title in the store and renders scene-style names from it each time it answers a query. The raw title is never changed, so changing a rule changes what is served for releases you already hold. At start-up the service re-derives the stored search keys in the background when the rules or your title settings have changed.
 
-The series name ends at the first episode marker, date or bracket. The marker, the date and the bracketed extras are read next, and the result is rendered in one or more forms.
+The series name ends at the first episode or season marker, or, when none is present, at the first date or bracket. Any bracketed tag or dated parenthetical before an episode or season marker is still read as metadata without becoming part of the series name. The marker, the date and the bracketed extras are read next, and the result is rendered in one or more forms.
 
 ## The forms
 
@@ -38,7 +38,7 @@ The country tag is added to standard, daily and pack names. `REPACK` is added to
 
 ## What the parser reads
 
-**Episode markers.** `S02E03`, `2x03`, and ranges such as `S01E01-E02`, `S01E01E02`, `S01E01E02E03` or `s08e21-25` give a season and episode numbers. A range that runs backwards or spans more than 99 episodes is read as its first episode. `Series 3` and `S3` mark a season. `Series 2 Episode 3` is an episode, not a pack. An explicit `SxxEyy` marker wins over an earlier `Series N`, so `Harbour Series Cup S01E01` keeps its full name, and a standalone bare `Series` marker is only read after ` - ` when no explicit or numbered season marker is present. A bracketed year before an episode or season marker, as in `Name (2024) S02E03` or `Name (2024) S02`, becomes part of the series name.
+**Episode markers.** `S02E03`, `2x03`, and ranges such as `S01E01-E02`, `S01E01E02`, `S01E01E02E03` or `s08e21-25` give a season and episode numbers. A range that runs backwards or spans more than 99 episodes is read as its first episode. `Series 3` and `S3` mark a season. `Series 2 Episode 3` is an episode, not a pack. An explicit `SxxEyy` marker wins over an earlier `Series N`, so `Harbour Series Cup S01E01` keeps its full name, and a standalone bare `Series` marker is only read after ` - ` when no explicit or numbered season marker is present. An episode or numbered season marker also wins over an earlier bracketed tag or dated parenthetical, so titles such as `Name [US] S01E02` or `Name (29 Nov 2026) S01E02` still keep their episode, country and air date. A bracketed year before an episode or season marker, as in `Name (2024) S02E03` or `Name (2024) S02`, becomes part of the series name.
 
 **Season packs.** A `Series N` or `SN` title with no episode number is a pack when its site type has `pack: true`, or when nothing after the marker names an episode: no episode title and no single air date. Any other such title is one episode of that series. Its season is dropped because the episode is unknown, and it is served by air date, or left unplaced if it has none.
 
@@ -72,7 +72,7 @@ Search does not use the rendered name. It matches a folded form instead: lower c
 
 ## Titles that cannot be placed
 
-A title that has none of an episode number, an air date, a year or a season-pack marker cannot be placed. It is stored and still found by text search through its cleaned name, but it is served exactly as the site wrote it. The [web interface](web-interface.md) lists these as "Not recognised", and the `rss2torznab.releases.unplaced` gauge tracks how many are in the store. If many titles land here, check `site.title_strip` and the other title settings.
+A title that has none of an episode number, an air date, a year or a season-pack marker, or whose series name has no ASCII letters or digits to build a scene name, cannot be placed. It is stored and still found by text search through its cleaned name, but it is served exactly as the site wrote it. The [web interface](web-interface.md) lists these as "Not recognised", and the `rss2torznab.releases.unplaced` gauge tracks how many are in the store. If many titles land here, check `site.title_strip` and the other title settings.
 
 ## Which form a request receives
 
