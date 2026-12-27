@@ -177,16 +177,17 @@ func saveImportRun(ctx context.Context, db execer, r ImportRun) error {
 
 // Series is one Sonarr series in the catalogue.
 type Series struct {
-	TVDBID     int64
-	TMDBID     int64
-	Title      string
-	SeriesType string   // "standard", "daily" or "anime"
-	TitlesFold []string // every folded title and alternate title, space-padded
+	TVDBID        int64
+	TMDBID        int64
+	Title         string
+	SeriesType    string   // "standard", "daily" or "anime"
+	TitlesFold    []string // every folded title and alternate title, space-padded
+	AltTitlesFold []string // folded explicit alternate titles, space-padded
 }
 
 // Catalogue returns the stored catalogue and when it was refreshed.
 func (s *Store) Catalogue(ctx context.Context) ([]Series, time.Time, error) {
-	rows, err := s.r.QueryContext(ctx, `SELECT tvdb_id, tmdb_id, title, series_type, titles_fold, refreshed_at FROM catalogue ORDER BY tvdb_id`)
+	rows, err := s.r.QueryContext(ctx, `SELECT tvdb_id, tmdb_id, title, series_type, titles_fold, alt_titles_fold, refreshed_at FROM catalogue ORDER BY tvdb_id`)
 	if err != nil {
 		return nil, time.Time{}, err
 	}
@@ -195,11 +196,14 @@ func (s *Store) Catalogue(ctx context.Context) ([]Series, time.Time, error) {
 	var at int64
 	for rows.Next() {
 		var se Series
-		var titles string
-		if err := rows.Scan(&se.TVDBID, &se.TMDBID, &se.Title, &se.SeriesType, &titles, &at); err != nil {
+		var titles, altTitles string
+		if err := rows.Scan(&se.TVDBID, &se.TMDBID, &se.Title, &se.SeriesType, &titles, &altTitles, &at); err != nil {
 			return nil, time.Time{}, err
 		}
 		if err := json.Unmarshal([]byte(titles), &se.TitlesFold); err != nil {
+			return nil, time.Time{}, err
+		}
+		if err := json.Unmarshal([]byte(altTitles), &se.AltTitlesFold); err != nil {
 			return nil, time.Time{}, err
 		}
 		out = append(out, se)
@@ -219,8 +223,16 @@ func replaceCatalogueTx(ctx context.Context, tx *sql.Tx, series []Series, at tim
 		if err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO catalogue (tvdb_id, tmdb_id, title, series_type, titles_fold, refreshed_at) VALUES (?,?,?,?,?,?)`,
-			se.TVDBID, se.TMDBID, se.Title, se.SeriesType, string(t), at.Unix()); err != nil {
+		alts := se.AltTitlesFold
+		if alts == nil {
+			alts = []string{}
+		}
+		altJSON, err := json.Marshal(alts)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO catalogue (tvdb_id, tmdb_id, title, series_type, titles_fold, alt_titles_fold, refreshed_at) VALUES (?,?,?,?,?,?,?)`,
+			se.TVDBID, se.TMDBID, se.Title, se.SeriesType, string(t), string(altJSON), at.Unix()); err != nil {
 			return err
 		}
 	}

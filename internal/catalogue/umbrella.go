@@ -164,9 +164,16 @@ func (m *Matcher) UmbrellaByTitle(q string) (int64, bool) {
 		return 0, false
 	}
 	var found []int64
-	for _, id := range m.exact[" "+f+" "] {
+	for _, id := range m.mainExact[" "+f+" "] {
 		if m.umbrella[id] {
 			found = append(found, id)
+		}
+	}
+	if len(found) == 0 {
+		for _, id := range m.altExact[" "+f+" "] {
+			if m.umbrella[id] {
+				found = append(found, id)
+			}
 		}
 	}
 	if len(found) != 1 {
@@ -219,7 +226,7 @@ func partOf(re *regexp.Regexp, s string) string {
 func (m *Matcher) strand(k model.Keys) (id int64, rest string, ok bool) {
 	words := strings.Fields(k.NameFold)
 	for n := len(words); n > 0; n-- {
-		ids := m.exact[" "+strings.Join(words[:n], " ")+" "]
+		ids := m.lookupExact(" " + strings.Join(words[:n], " ") + " ")
 		if len(ids) == 0 {
 			continue
 		}
@@ -231,17 +238,18 @@ func (m *Matcher) strand(k model.Keys) (id int64, rest string, ok bool) {
 	return 0, "", false
 }
 
-// IsStrand reports whether a release is named after an umbrella series. Such a release's own season
-// and episode numbers are the broadcaster's, not TVDB's, so they must not be served.
+// IsStrand reports whether a release is named after an umbrella series whose identity agrees with
+// any TVDB id the release already carries. Such a release's own season and episode numbers are the
+// broadcaster's, not TVDB's, so they must not be served.
 func (m *Matcher) IsStrand(h store.Hit) bool {
 	if m == nil || len(m.umbrella) == 0 {
 		return false
 	}
-	if id := h.Release.TVDBID; id != nil && !m.umbrella[*id] {
+	id, _, ok := m.strand(h.Keys)
+	if !ok {
 		return false
 	}
-	_, _, ok := m.strand(h.Keys)
-	return ok
+	return h.Release.TVDBID == nil || *h.Release.TVDBID == id
 }
 
 // releaseDate is the release's air date, or the UTC date it was published.
@@ -326,7 +334,7 @@ func (m *Matcher) MatchUmbrella(h store.Hit) []store.UmbrellaEpisode {
 	if se, ok := m.Match(h.Keys); ok && !m.umbrella[se.TVDBID] {
 		return nil
 	}
-	if id, rest, ok := m.strand(h.Keys); ok {
+	if id, rest, ok := m.strand(h.Keys); ok && (h.Release.TVDBID == nil || *h.Release.TVDBID == id) {
 		if e, ok := m.matchStrand(h, id, rest); ok {
 			return []store.UmbrellaEpisode{e}
 		}

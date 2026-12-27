@@ -706,3 +706,82 @@ func TestRefreshTMDBMatchingAndPrecedence(t *testing.T) {
 		t.Errorf("SeriesFor ambiguous TMDB fallback = (%+v, %v), want 1001", se, ok)
 	}
 }
+
+func TestExplicitYearlessAlternateTitle(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("explicit yearless alternate stays in TitlesFor, beats guess, and survives reload", func(t *testing.T) {
+		var mode atomic.Int32
+		seriesJSON := []byte(`[
+			{"id":1,"title":"Still Water (2015)","tvdbId":2001,"seriesType":"standard","alternateTitles":[{"title":"Still Water"}]},
+			{"id":2,"title":"Still Water (2020)","tvdbId":2002,"seriesType":"standard","alternateTitles":[]},
+			{"id":3,"title":"Harbour Lights (2018)","tvdbId":2003,"seriesType":"standard","alternateTitles":[{"title":"Harbour Lights (2018)"}]}
+		]`)
+		srv := sonarr(t, seriesJSON, &mode)
+		st := openStore(t)
+
+		c := New(st, srv.URL, testKey)
+		if err := c.Refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+		c2 := New(st, srv.URL, testKey)
+		if err := c2.Load(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		for name, m := range map[string]*Matcher{"refresh": c.Matcher(), "reload": c2.Matcher()} {
+			titles2001 := m.TitlesFor(2001)
+			for _, want := range []string{" still water 2015 ", " still water "} {
+				if !slices.Contains(titles2001, want) {
+					t.Errorf("%s: TitlesFor(2001) = %q, missing %q", name, titles2001, want)
+				}
+			}
+			if got := m.TitlesFor(2002); slices.Contains(got, " still water ") {
+				t.Errorf("%s: TitlesFor(2002) = %q, year-stripped guess leaked into TitlesFor", name, got)
+			}
+			if got := m.TitlesFor(2003); slices.Contains(got, " harbour lights ") {
+				t.Errorf("%s: TitlesFor(2003) = %q, year-stripped guess from alternate leaked into TitlesFor", name, got)
+			}
+			if se, ok := m.Match(keysFor("Still Water", "")); !ok || se.TVDBID != 2001 {
+				t.Errorf("%s: Match(Still Water) = (%d, %v), want 2001", name, se.TVDBID, ok)
+			}
+			if se, ok := m.Match(keysFor("Still Water 2020", "")); !ok || se.TVDBID != 2002 {
+				t.Errorf("%s: Match(Still Water 2020) = (%d, %v), want 2002", name, se.TVDBID, ok)
+			}
+		}
+	})
+
+	t.Run("competing main title beats explicit alternate title", func(t *testing.T) {
+		var mode atomic.Int32
+		seriesJSON := []byte(`[
+			{"id":1,"title":"Echo Ridge","tvdbId":2010,"seriesType":"standard","alternateTitles":[]},
+			{"id":2,"title":"Echo Ridge (2010)","tvdbId":2011,"seriesType":"standard","alternateTitles":[{"title":"Echo Ridge"}]}
+		]`)
+		srv := sonarr(t, seriesJSON, &mode)
+		st := openStore(t)
+
+		c := New(st, srv.URL, testKey)
+		if err := c.Refresh(ctx); err != nil {
+			t.Fatal(err)
+		}
+		c2 := New(st, srv.URL, testKey)
+		if err := c2.Load(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		for name, m := range map[string]*Matcher{"refresh": c.Matcher(), "reload": c2.Matcher()} {
+			titles2011 := m.TitlesFor(2011)
+			for _, want := range []string{" echo ridge 2010 ", " echo ridge "} {
+				if !slices.Contains(titles2011, want) {
+					t.Errorf("%s: TitlesFor(2011) = %q, missing %q", name, titles2011, want)
+				}
+			}
+			if se, ok := m.Match(keysFor("Echo Ridge", "")); !ok || se.TVDBID != 2010 {
+				t.Errorf("%s: Match(Echo Ridge) = (%d, %v), want 2010 (main title)", name, se.TVDBID, ok)
+			}
+			if se, ok := m.Match(keysFor("Echo Ridge 2010", "")); !ok || se.TVDBID != 2011 {
+				t.Errorf("%s: Match(Echo Ridge 2010) = (%d, %v), want 2011", name, se.TVDBID, ok)
+			}
+		}
+	})
+}

@@ -322,3 +322,57 @@ func TestNonRSSPaginationAcrossTVDBStrandAndUmbrella(t *testing.T) {
 		assertPaginatedEquivalence(t, s, rend, search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(2023)}, 2, 3)
 	})
 }
+
+func TestUmbrellaCarriedIDOverridesStrand(t *testing.T) {
+	const custody = int64(88)
+	m := catalogue.NewUmbrellaMatcher(
+		[]store.Series{
+			{TVDBID: ch5, Title: "Channel 5 (UK) Documentaries", SeriesType: "standard", TitlesFold: []string{" channel 5 uk documentaries ", " ch5 "}},
+			{TVDBID: custody, Title: "Night Custody", SeriesType: "standard", TitlesFold: []string{" night custody "}},
+		},
+		[]int64{ch5, custody},
+		[]store.UmbrellaEpisode{
+			{TVDBID: custody, Season: 0, Episode: 18, AirDate: model.Date{Year: 2023, Month: 12, Day: 10}, Title: "The Prowler"},
+			uep(t, 2026, 61, "2023-12-20", "Night Custody Behind Bars"),
+		},
+	)
+	s := newSearcher(t, searchtest.Live{M: func() *catalogue.Matcher { return m }}, search.Options{},
+		// 1: carries ch5 (imported) but title starts with Night Custody (the other strand).
+		searchtest.Spec{ID: 1, Name: "night custody", EpTitle: "the prowler", Season: I(11), Ep: I(1), Air: "2023-12-10", Forms: std | daily, TVDB: ch5, Imported: true},
+		// 2: pack carrying ch5 whose title starts with Night Custody.
+		searchtest.Spec{ID: 2, Name: "night custody", Season: I(9), Pack: true, Forms: pack, TVDB: ch5, Imported: true},
+		// 3: carries ch5, title starts with Night Custody and matches ch5's own episode by name and date.
+		searchtest.Spec{ID: 3, Name: "night custody behind bars", Air: "2023-12-20", Forms: daily, TVDB: ch5, Imported: true},
+		// 4: carries custody itself, still behaves as a Night Custody strand.
+		searchtest.Spec{ID: 4, Name: "night custody", EpTitle: "the prowler", Season: I(11), Ep: I(2), Air: "2023-12-10", Forms: std | daily, TVDB: custody, Imported: true},
+	)
+	for _, r := range []struct {
+		name string
+		p    search.Params
+		want []string
+	}{
+		{"strand tvdbid does not steal release carrying another umbrella id", search.Params{T: "tvsearch", TVDBID: i64(custody), Season: I(0), Ep: ep(t, "18")}, []string{"4:umbrella"}},
+		{"carried umbrella id keeps standard form and its own tvdb id", search.Params{T: "tvsearch", TVDBID: i64(ch5), Season: I(11), Ep: ep(t, "1")}, []string{"1:standard"}},
+		{"carried umbrella id keeps pack form (IsStrand does not strip it)", search.Params{T: "tvsearch", TVDBID: i64(ch5), Season: I(9)}, []string{"2:pack"}},
+		{"carried umbrella id still matches its own episode by name and date", search.Params{T: "tvsearch", TVDBID: i64(ch5), Season: I(2026), Ep: ep(t, "61")}, []string{"3:umbrella"}},
+		{"rss serves carried-id releases under ch5 without stamping custody", search.Params{T: "tvsearch"}, []string{"4:umbrella", "3:daily", "3:umbrella", "2:pack", "1:standard"}},
+	} {
+		t.Run(r.name, func(t *testing.T) {
+			res := do(t, s, r.p)
+			if got := brief(res); !slices.Equal(got, r.want) {
+				t.Fatalf("items %v, want %v", got, r.want)
+			}
+			for _, it := range res.Items {
+				if it.Release.TorrentID == 4 {
+					if it.Release.TVDBID == nil || *it.Release.TVDBID != custody {
+						t.Fatalf("release 4 tvdb = %v, want %d", it.Release.TVDBID, custody)
+					}
+					continue
+				}
+				if it.Release.TVDBID == nil || *it.Release.TVDBID != ch5 {
+					t.Fatalf("release %d tvdb = %v, want %d", it.Release.TorrentID, it.Release.TVDBID, ch5)
+				}
+			}
+		})
+	}
+}

@@ -422,3 +422,115 @@ func TestMatchUmbrellaInTwoStrands(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+func TestMatchStrandHonoursCarriedUmbrellaID(t *testing.T) {
+	const custody = int64(6002)
+	series := toStoreSeries([]sonarrSeries{
+		{ID: 7, TVDBID: ch5Docs, Title: "Channel 5 (UK) Documentaries"},
+		{ID: 2, TVDBID: custody, Title: "Night Custody"},
+	})
+	eps := []store.UmbrellaEpisode{
+		uep(custody, 0, 15, "2026-03-20", "The Canal Case"),
+		uep(ch5Docs, 2026, 60, "2026-03-20", "Coastal Rescue"),
+		uep(ch5Docs, 2026, 61, "2026-04-01", "Night Custody Behind Bars"),
+	}
+	m := NewUmbrellaMatcher(series, []int64{ch5Docs, custody}, eps)
+
+	pub := time.Date(2026, 3, 20, 22, 0, 0, 0, time.UTC)
+	mk := func(name, epTitle, air, raw string, tvdb int64) store.Hit {
+		h := hitOf(name, air, pub, &tvdb)
+		h.Keys.EpisodeTitleFold = " " + normalise.Fold(epTitle) + " "
+		if raw != "" {
+			h.Release.RawTitle = raw
+		}
+		return h
+	}
+
+	// Carried ch5Docs must not be matched or treated as a strand of custody even when its title starts with "Night Custody".
+	mismatch := mk("Night Custody", "The Canal Case", "2026-03-20", "Night Custody - The Canal Case S11E01 (20 Mar 2026)", ch5Docs)
+	if m.IsStrand(mismatch) {
+		t.Error("IsStrand returned true for a release carrying a different umbrella id")
+	}
+	if got := m.MatchUmbrella(mismatch); len(got) > 0 {
+		t.Errorf("MatchUmbrella matched %+v for mismatched carried umbrella id, want none", got)
+	}
+
+	// Carried ch5Docs can still match ch5Docs by name and date when ch5Docs actually has that episode.
+	ownEpisode := mk("Night Custody Behind Bars", "", "2026-04-01", "Night Custody Behind Bars (01 Apr 2026)", ch5Docs)
+	if m.IsStrand(ownEpisode) {
+		t.Error("IsStrand returned true for a release carrying ch5Docs whose title starts with Night Custody")
+	}
+	if got, ok := one(m.MatchUmbrella(ownEpisode)); !ok || got.TVDBID != ch5Docs || got.Episode != 61 {
+		t.Errorf("MatchUmbrella(ownEpisode) = %+v, %v; want ch5Docs E61", got, ok)
+	}
+
+	// Carrying custody's own id still behaves as a Night Custody strand.
+	sameStrand := mk("Night Custody", "The Canal Case", "2026-03-20", "Night Custody - The Canal Case S11E01 (20 Mar 2026)", custody)
+	if !m.IsStrand(sameStrand) {
+		t.Error("IsStrand returned false for a release carrying the strand's own umbrella id")
+	}
+	if got, ok := one(m.MatchUmbrella(sameStrand)); !ok || got.TVDBID != custody || got.Episode != 15 {
+		t.Errorf("MatchUmbrella(sameStrand) = %+v, %v; want custody E15", got, ok)
+	}
+}
+
+func TestUmbrellaWithYearAndExplicitAlternate(t *testing.T) {
+	ctx := context.Background()
+	const doc5, doc4 = int64(7001), int64(7002)
+	f := &fakeSonarr{
+		series: mustJSON(t, []map[string]any{
+			{
+				"id": 1, "tvdbId": doc5, "title": "Channel 5 Documentaries (2020)", "seriesType": "standard",
+				"alternateTitles": []map[string]any{{"title": "Channel 5 Documentaries"}},
+			},
+			{
+				"id": 2, "tvdbId": doc4, "title": "Channel 4 Documentaries (2021)", "seriesType": "standard",
+			},
+		}),
+		episodes: map[string][]byte{
+			"1": mustJSON(t, []map[string]any{
+				{"seriesId": 1, "seasonNumber": 2026, "episodeNumber": 12, "title": "The Canal Case", "airDate": "2026-11-28"},
+			}),
+			"2": mustJSON(t, []map[string]any{
+				{"seriesId": 2, "seasonNumber": 2026, "episodeNumber": 3, "title": "Harbour Watch", "airDate": "2026-11-28"},
+			}),
+		},
+	}
+	srv := f.start(t)
+	st := openStore(t)
+
+	c := New(st, srv.URL, testKey).WithUmbrella([]int64{doc5, doc4})
+	if err := c.Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	c2 := New(st, srv.URL, testKey).WithUmbrella([]int64{doc5, doc4})
+	if err := c2.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	hit := hitOf("Channel 5 Documentaries", "2026-11-28", time.Time{}, nil)
+	hit.Keys.EpisodeTitleFold = " " + normalise.Fold("The Canal Case") + " "
+	guessHit := hitOf("Channel 4 Documentaries", "2026-11-28", time.Time{}, nil)
+	guessHit.Keys.EpisodeTitleFold = " " + normalise.Fold("Harbour Watch") + " "
+
+	for name, m := range map[string]*Matcher{"refresh": c.Matcher(), "reload": c2.Matcher()} {
+		if id, ok := m.UmbrellaByTitle("Channel 5 Documentaries"); !ok || id != doc5 {
+			t.Errorf("%s: UmbrellaByTitle(explicit yearless alternate) = %d, %v; want %d, true", name, id, ok, doc5)
+		}
+		if id, ok := m.UmbrellaByTitle("Channel 4 Documentaries"); ok {
+			t.Errorf("%s: UmbrellaByTitle(year-stripped guess) = %d, want false", name, id)
+		}
+		if !m.IsStrand(hit) {
+			t.Errorf("%s: IsStrand returned false for explicit yearless alternate of umbrella series", name)
+		}
+		if e, ok := one(m.MatchUmbrella(hit)); !ok || e.TVDBID != doc5 || e.Episode != 12 {
+			t.Errorf("%s: MatchUmbrella = %+v, %v; want %d E12", name, e, ok, doc5)
+		}
+		if m.IsStrand(guessHit) {
+			t.Errorf("%s: IsStrand returned true for year-stripped guess of umbrella series", name)
+		}
+		if got := m.MatchUmbrella(guessHit); len(got) > 0 {
+			t.Errorf("%s: MatchUmbrella matched %+v for year-stripped guess, want none", name, got)
+		}
+	}
+}
