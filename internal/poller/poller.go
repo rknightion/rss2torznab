@@ -387,7 +387,10 @@ func (p *Poller) succeed(ctx context.Context, st store.FeedState, meta adapter.F
 	p.counted(ctx, semconv.PollResultOk)
 	trace.SpanFromContext(ctx).SetAttributes(semconv.FeedItemsKey.Int(len(items)), semconv.FeedNewItemsKey.Int(stats.New))
 
-	st.LastSuccessAt, st.LastIDs, st.LastStatus, st.Failures = now, ids, "ok", 0
+	st.LastSuccessAt, st.LastStatus, st.Failures = now, "ok", 0
+	if len(ids) > 0 {
+		st.LastIDs = ids
+	}
 	for _, id := range ids {
 		st.MaxTorrentID = max(st.MaxTorrentID, id)
 	}

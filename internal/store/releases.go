@@ -551,21 +551,37 @@ func (s *Store) RederiveKeys(ctx context.Context, version int, profileHash strin
 		if len(hits) == 0 {
 			return total, nil
 		}
+		type derived struct {
+			release model.Release
+			keys    model.Keys
+		}
+		batchKeys := make([]derived, len(hits))
+		for i, h := range hits {
+			batchKeys[i] = derived{release: h.Release, keys: keys(h.Release)}
+		}
 		tx, err := s.w.BeginTx(ctx, nil)
 		if err != nil {
 			return total, err
 		}
-		for _, h := range hits {
-			args := append(keyArgs(keys(h.Release)), h.Release.TorrentID)
-			if _, err := tx.ExecContext(ctx, `UPDATE releases SET `+keySet+` WHERE torrent_id = ?`, args...); err != nil {
+		rewritten := 0
+		for _, item := range batchKeys {
+			args := append(keyArgs(item.keys), item.release.TorrentID, item.release.RawTitle, item.release.Type, item.release.CategoryName)
+			res, err := tx.ExecContext(ctx, `UPDATE releases SET `+keySet+` WHERE torrent_id = ? AND raw_title = ? AND type = ? AND category_name = ?`, args...)
+			if err != nil {
 				_ = tx.Rollback()
 				return total, err
 			}
-			after = h.Release.TorrentID
+			n, err := res.RowsAffected()
+			if err != nil {
+				_ = tx.Rollback()
+				return total, err
+			}
+			rewritten += int(n)
+			after = item.release.TorrentID
 		}
 		if err := tx.Commit(); err != nil {
 			return total, err
 		}
-		total += len(hits)
+		total += rewritten
 	}
 }

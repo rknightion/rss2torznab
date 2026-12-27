@@ -394,6 +394,122 @@ func TestRederiveKeysOnlyRewritesStaleRows(t *testing.T) {
 	}
 }
 
+func TestRederiveKeysPreservesConcurrentRenameAndCountsAffected(t *testing.T) {
+	t.Run("concurrent rename between read and write is not overwritten", func(t *testing.T) {
+		s, p := open(t)
+		ctx := context.Background()
+		s2, err := Open(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s2.Close() })
+
+		if _, err := s.UpsertFeedItems(ctx, []model.Release{rel(1, "Old Name S01E01"), rel(2, "Unchanged S01E01")}, keysFromTitle); err != nil {
+			t.Fatal(err)
+		}
+		v2 := func(r model.Release) model.Keys {
+			k := keysFromTitle(r)
+			k.Version = 2
+			return k
+		}
+		var renamed bool
+		var upsertErr error
+		rederive := func(r model.Release) model.Keys {
+			if r.TorrentID == 1 && !renamed {
+				renamed = true
+				_, upsertErr = s2.UpsertFeedItems(ctx, []model.Release{rel(1, "New Name S01E01")}, v2)
+			}
+			return v2(r)
+		}
+		rewritten, err := s.RederiveKeys(ctx, 2, "h1", rederive, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if upsertErr != nil {
+			t.Fatal(upsertErr)
+		}
+		if rewritten != 1 {
+			t.Fatalf("rewritten = %d, want 1", rewritten)
+		}
+		h1, err := s.Get(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h1.Release.RawTitle != "New Name S01E01" || h1.Keys.NameFold != " new name " || h1.Keys.Version != 2 {
+			t.Fatalf("row 1 = %+v / %+v, want renamed title and keys preserved", h1.Release, h1.Keys)
+		}
+		h2, err := s.Get(ctx, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h2.Keys.NameFold != " unchanged " || h2.Keys.Version != 2 {
+			t.Fatalf("row 2 = %+v, want rederived keys", h2.Keys)
+		}
+	})
+
+	t.Run("concurrent type or category change advances cursor without overwriting", func(t *testing.T) {
+		s, p := open(t)
+		ctx := context.Background()
+		s2, err := Open(ctx, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s2.Close() })
+
+		if _, err := s.UpsertFeedItems(ctx, []model.Release{rel(1, "Show S01E01"), rel(2, "Other S01E01")}, keysFromTitle); err != nil {
+			t.Fatal(err)
+		}
+		v1Concurrent := func(r model.Release) model.Keys {
+			k := keysFromTitle(r)
+			k.NameFold = " concurrent "
+			return k
+		}
+		v2ByType := func(r model.Release) model.Keys {
+			k := keysFromTitle(r)
+			k.NameFold = " " + strings.ToLower(r.Type) + " "
+			k.Version = 2
+			return k
+		}
+		var updated bool
+		var upsertErr error
+		rederive := func(r model.Release) model.Keys {
+			if r.TorrentID == 1 && !updated {
+				updated = true
+				changed := rel(1, "Show S01E01")
+				changed.Type = "HD720p"
+				changed.CategoryName = "TV"
+				_, upsertErr = s2.UpsertFeedItems(ctx, []model.Release{changed}, v1Concurrent)
+			}
+			return v2ByType(r)
+		}
+		// batch=1 exercises cursor advancement even though row 1 stays on norm_version=1.
+		rewritten, err := s.RederiveKeys(ctx, 2, "h1", rederive, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if upsertErr != nil {
+			t.Fatal(upsertErr)
+		}
+		if rewritten != 1 {
+			t.Fatalf("rewritten = %d, want 1", rewritten)
+		}
+		h1, err := s.Get(ctx, 1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h1.Release.Type != "HD720p" || h1.Release.CategoryName != "TV" || h1.Keys.NameFold != " concurrent " || h1.Keys.Version != 1 {
+			t.Fatalf("row 1 = %+v / %+v, want concurrent update preserved", h1.Release, h1.Keys)
+		}
+		h2, err := s.Get(ctx, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if h2.Keys.NameFold != " hd1080p " || h2.Keys.Version != 2 {
+			t.Fatalf("row 2 = %+v, want rederived keys", h2.Keys)
+		}
+	})
+}
+
 func TestStateRoundTripsAndMigrationsRerun(t *testing.T) {
 	s, p := open(t)
 	ctx := context.Background()

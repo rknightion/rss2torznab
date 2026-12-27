@@ -523,6 +523,110 @@ func TestGapDetectionUsesOverlap(t *testing.T) {
 	}
 }
 
+func TestEmptyReplyPreservesLastIDsForGapDetection(t *testing.T) {
+	seededPrev := store.FeedState{
+		LastSuccessAt: t0.Add(-2 * time.Hour),
+		LastAttemptAt: t0.Add(-2 * time.Hour),
+		NextPollAt:    t0.Add(-time.Minute),
+		MaxTorrentID:  50,
+		LastIDs:       idRange(1, 50),
+	}
+	cases := []struct {
+		name        string
+		seed        *store.FeedState
+		secondIDs   []int64
+		wantFirst   int
+		wantSecond  int
+		wantGaps    []store.Gap
+		wantMaxID   int64
+		wantLastLen int
+	}{
+		{
+			name:        "empty reply followed by non-overlapping full reply records gap",
+			seed:        &seededPrev,
+			secondIDs:   idRange(101, 150),
+			wantFirst:   50,
+			wantSecond:  50,
+			wantGaps:    []store.Gap{{Feed: "latest", FromID: 50, ToID: 101}},
+			wantMaxID:   150,
+			wantLastLen: 50,
+		},
+		{
+			name:        "empty reply followed by overlapping reply records no gap",
+			seed:        &seededPrev,
+			secondIDs:   idRange(41, 90),
+			wantFirst:   50,
+			wantSecond:  50,
+			wantGaps:    nil,
+			wantMaxID:   90,
+			wantLastLen: 50,
+		},
+		{
+			name:        "empty first poll on a new feed records no false gap",
+			seed:        nil,
+			secondIDs:   idRange(101, 150),
+			wantFirst:   0,
+			wantSecond:  50,
+			wantGaps:    nil,
+			wantMaxID:   150,
+			wantLastLen: 50,
+		},
+	}
+
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			h := newHarness(t, nil,
+				reply{body: feedXML(), class: tracker.ClassOK},
+				reply{body: feedXML(c.secondIDs...), class: tracker.ClassOK},
+			)
+			if c.seed != nil {
+				h.seed(*c.seed)
+			}
+			stop, _ := h.run()
+			defer stop()
+
+			h.waitIdle()
+			h.clk.Advance(6 * time.Minute)
+			h.waitCalls(1)
+			h.waitIdle()
+
+			afterEmpty := h.state()
+			if afterEmpty.LastStatus != "ok" || afterEmpty.LastSuccessAt.IsZero() {
+				t.Fatalf("state after empty poll = %+v, want ok success", afterEmpty)
+			}
+			if len(afterEmpty.LastIDs) != c.wantFirst {
+				t.Errorf("len(LastIDs) after empty poll = %d, want %d", len(afterEmpty.LastIDs), c.wantFirst)
+			}
+			if gaps, err := h.store.Gaps(context.Background()); err != nil || len(gaps) != 0 {
+				t.Fatalf("gaps after empty poll = %+v (err %v), want none", gaps, err)
+			}
+
+			secondAt := afterEmpty.NextPollAt
+			h.clk.Advance(secondAt.Sub(h.clk.Now()))
+			h.waitCalls(2)
+			h.waitIdle()
+
+			got, err := h.store.Gaps(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(got) != len(c.wantGaps) {
+				t.Fatalf("gaps after second poll = %+v, want %d", got, len(c.wantGaps))
+			}
+			for i, w := range c.wantGaps {
+				if got[i].Feed != w.Feed || got[i].FromID != w.FromID || got[i].ToID != w.ToID || !got[i].DetectedAt.Equal(secondAt) {
+					t.Errorf("gap[%d] = %+v, want %+v at %s", i, got[i], w, secondAt)
+				}
+			}
+
+			afterSecond := h.state()
+			if len(afterSecond.LastIDs) != c.wantLastLen || afterSecond.MaxTorrentID != c.wantMaxID {
+				t.Fatalf("state after second poll = %+v, want len(LastIDs)=%d MaxTorrentID=%d", afterSecond, c.wantLastLen, c.wantMaxID)
+			}
+		})
+	}
+}
+
 func TestWindowCoverageIsComputed(t *testing.T) {
 	items := func(ids ...int64) []adapter.Item {
 		var out []adapter.Item
