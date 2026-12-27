@@ -673,3 +673,65 @@ func TestSearchPreservesInternalFlag(t *testing.T) {
 		t.Errorf("id 3 internal = %v, want nil", got[3])
 	}
 }
+
+type formFailRenderer struct {
+	searchtest.Renderer
+	fail func(model.Release, model.FormSet) bool
+}
+
+func (r formFailRenderer) Render(rel model.Release, k model.Keys, form model.FormSet, name string) (string, bool) {
+	if r.fail != nil && r.fail(rel, form) {
+		return "", false
+	}
+	return r.Renderer.Render(rel, k, form, name)
+}
+
+func TestRSSRenderFailureNeverEmitsDuplicateGUIDs(t *testing.T) {
+	rend := formFailRenderer{
+		fail: func(rel model.Release, form model.FormSet) bool {
+			switch rel.TorrentID {
+			case 1, 3:
+				return true // every form fails
+			case 2:
+				return form == daily // first form succeeds, second form fails
+			default:
+				return false
+			}
+		},
+	}
+	s := newSearcherWithRenderer(t, rend, nil, search.Options{},
+		searchtest.Spec{ID: 1, Name: "both fail", Season: I(1), Ep: I(1), Air: "2026-11-28", Forms: std | daily},
+		searchtest.Spec{ID: 2, Name: "second fails", Season: I(1), Ep: I(2), Air: "2026-11-29", Forms: std | daily},
+		searchtest.Spec{ID: 3, Name: "dated fail", Air: "2026-11-30", Year: I(2026), Forms: daily | one},
+	)
+
+	res := do(t, s, search.Params{T: "search"})
+	if len(res.Items) != 6 || res.Total != 6 {
+		t.Fatalf("rss len=%d total=%d, want 6", len(res.Items), res.Total)
+	}
+	guids := map[string]bool{}
+	for _, it := range res.Items {
+		g := it.GUID()
+		if guids[g] {
+			t.Fatalf("duplicate guid %q in %+v", g, res.Items)
+		}
+		guids[g] = true
+	}
+
+	// Paging one item at a time across a multi-form release whose renders fail must also keep GUIDs unique.
+	var paged []string
+	for off := 0; off < 6; off++ {
+		page := do(t, s, search.Params{T: "search", Offset: off, Limit: 1})
+		if len(page.Items) != 1 {
+			t.Fatalf("offset %d: len=%d, want 1", off, len(page.Items))
+		}
+		paged = append(paged, page.Items[0].GUID())
+	}
+	seen := map[string]bool{}
+	for _, g := range paged {
+		if seen[g] {
+			t.Fatalf("duplicate paged guid %q in %v", g, paged)
+		}
+		seen[g] = true
+	}
+}

@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 5
+const Version = 6
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search), Reason (why it could not be placed) and the profile
@@ -61,43 +61,44 @@ const (
 )
 
 var (
-	reNote        = regexp.MustCompile(`\*+[^*]*\*+`)
-	reRepackWord  = regexp.MustCompile(`(?i)\brepack\b`)
-	rePackPhrase  = regexp.MustCompile(`(?i)\b(?:daily|weekly|monthly|yearly|annual)\s+pack\b`)
-	reSpaces      = regexp.MustCompile(`\s+`)
-	reEp          = regexp.MustCompile(`(?i)\bs(\d{1,4})e(\d{1,4})(?:(?:-e?|e)(\d{1,4}))*\b`)
-	reNxM         = regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{2,3})\b`)
-	reSeriesEp    = regexp.MustCompile(`(?i)^\s*(?:[-–—:,]\s*)?(?:episode|ep)\.?\s*(\d{1,4})\b`)
-	reSeriesN     = regexp.MustCompile(`(?i)\bseries\s+(\d{1,3})\b`)
-	reSeriesBare  = regexp.MustCompile(`(?i)(\s[-–—]\sseries)(?:\s*$|\s+[-–—]|\s*[(\[]|\s+` + techTrail + `\b)`)
-	reSOnly       = regexp.MustCompile(`\bS(\d{1,3})\b`)
-	reParen       = regexp.MustCompile(`\(([^()\[\]]*)`)
-	reParenStart  = regexp.MustCompile(`(?i)^\s*(?:\d|(?:` + monthAlt + `)\b)`)
-	reParenDate   = regexp.MustCompile(`\([^()\[\]]*\b\d{4}\b[^()\[\]]*\)?`)
-	reParenYear   = regexp.MustCompile(`\(\s*((?:19|20)\d\d)\s*\)`)
-	reFourDigits  = regexp.MustCompile(`\b\d{4}\b`)
-	reYear        = regexp.MustCompile(`\b((?:19|20)\d\d)\b`)
-	reDayFirst    = regexp.MustCompile(`(?i)\b(\d{1,2})(?:st|nd|rd|th)?[\s-]+(` + monthAlt + `)\b\.?[\s-]+(\d{4})\b`)
-	reMonthFirst  = regexp.MustCompile(`(?i)\b(` + monthAlt + `)\b\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b`)
-	reISO         = regexp.MustCompile(`\b(\d{4})-(\d{2})-(\d{2})\b`)
-	reSlash       = regexp.MustCompile(`\b(\d{1,2})/(\d{1,2})/(\d{4})\b`)
-	reSeparator   = regexp.MustCompile(`\s[-–—]\s`)
-	rePartOnly    = regexp.MustCompile(`(?i)^part\s+(\d{1,3})$`)
-	rePartTrail   = regexp.MustCompile(`(?i)^(.*\S)\s+part\s+(\d{1,3})$`)
-	reTrailTech   = regexp.MustCompile(`(?i)[\s-]+` + techTrail + `$`)
-	reTechOnly    = regexp.MustCompile(`(?i)^[\s-]*(?:` + techTrail + `(?:[\s-]+|$))+$`)
-	reBracket     = regexp.MustCompile(`\[([^\[\]]*)\]`)
-	reRes         = regexp.MustCompile(`\b(\d{3,4})p\b`)
-	reSD          = regexp.MustCompile(`\bsd\b`)
-	reWebRip      = regexp.MustCompile(`\bweb[-. ]?rip\b`)
-	reWebDL       = regexp.MustCompile(`\bweb[-. ]?dl\b|\bweb\b`)
-	reVHS         = regexp.MustCompile(`\bvhs[-. ]?rip\b`)
-	reDVD         = regexp.MustCompile(`\bdvd[-. ]?rip\b`)
-	reTV          = regexp.MustCompile(`\b[hp]dtv\b`)
-	reX265        = regexp.MustCompile(`\b(?:hevc|x265|h[-. ]?265)\b`)
-	reX264        = regexp.MustCompile(`\b(?:x264|h[-. ]?264|avc)\b`)
-	reXvid        = regexp.MustCompile(`\b(?:xvid|divx|avi)\b`)
-	monthByPrefix = map[string]int{"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
+	reNote          = regexp.MustCompile(`\*+[^*]*\*+`)
+	reRepackWord    = regexp.MustCompile(`(?i)\brepack\b`)
+	rePackPhrase    = regexp.MustCompile(`(?i)\b(?:daily|weekly|monthly|yearly|annual)\s+pack\b`)
+	reSpaces        = regexp.MustCompile(`\s+`)
+	reEp            = regexp.MustCompile(`(?i)\bs(\d{1,4})e(\d{1,4})(?:(?:-e?|e)(\d{1,4}))*\b`)
+	reNxM           = regexp.MustCompile(`(?i)\b(\d{1,2})x(\d{2,3})\b`)
+	reSeriesEp      = regexp.MustCompile(`(?i)^\s*(?:[-–—:,]\s*)?(?:episode|ep)\.?\s*(\d{1,4})\b`)
+	reSeriesN       = regexp.MustCompile(`(?i)\bseries\s+(\d{1,3})\b`)
+	reSeriesBare    = regexp.MustCompile(`(?i)(\s[-–—]\sseries)(?:\s*$|\s+[-–—]|\s*[(\[]|\s+` + techTrail + `\b)`)
+	reSOnly         = regexp.MustCompile(`\bS(\d{1,3})\b`)
+	reParen         = regexp.MustCompile(`\(([^()\[\]]*)`)
+	reParenOptClose = regexp.MustCompile(`\(([^()\[\]]*)\)?`)
+	reParenStart    = regexp.MustCompile(`(?i)^\s*(?:\d|(?:` + monthAlt + `)\b)`)
+	reParenDate     = regexp.MustCompile(`\([^()\[\]]*\b\d{4}\b[^()\[\]]*\)?`)
+	reParenYear     = regexp.MustCompile(`\(\s*((?:19|20)\d\d)\s*\)`)
+	reFourDigits    = regexp.MustCompile(`\b\d{4}\b`)
+	reYear          = regexp.MustCompile(`\b((?:19|20)\d\d)\b`)
+	reDayFirst      = regexp.MustCompile(`(?i)\b(\d{1,2})(?:st|nd|rd|th)?[\s-]+(` + monthAlt + `)\b\.?[\s-]+(\d{4})\b`)
+	reMonthFirst    = regexp.MustCompile(`(?i)\b(` + monthAlt + `)\b\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})\b`)
+	reISO           = regexp.MustCompile(`\b(\d{4})-(\d{2})-(\d{2})\b`)
+	reSlash         = regexp.MustCompile(`\b(\d{1,2})/(\d{1,2})/(\d{4})\b`)
+	reSeparator     = regexp.MustCompile(`\s[-–—]\s`)
+	rePartOnly      = regexp.MustCompile(`(?i)^part\s+(\d{1,3})$`)
+	rePartTrail     = regexp.MustCompile(`(?i)^(.*\S)\s+part\s+(\d{1,3})$`)
+	reTrailTech     = regexp.MustCompile(`(?i)[\s-]+` + techTrail + `$`)
+	reTechOnly      = regexp.MustCompile(`(?i)^[\s-]*(?:` + techTrail + `(?:[\s-]+|$))+$`)
+	reBracket       = regexp.MustCompile(`\[([^\[\]]*)\]`)
+	reRes           = regexp.MustCompile(`\b(\d{3,4})p\b`)
+	reSD            = regexp.MustCompile(`\bsd\b`)
+	reWebRip        = regexp.MustCompile(`\bweb[-. ]?rip\b`)
+	reWebDL         = regexp.MustCompile(`\bweb[-. ]?dl\b|\bweb\b`)
+	reVHS           = regexp.MustCompile(`\bvhs[-. ]?rip\b`)
+	reDVD           = regexp.MustCompile(`\bdvd[-. ]?rip\b`)
+	reTV            = regexp.MustCompile(`\b[hp]dtv\b`)
+	reX265          = regexp.MustCompile(`\b(?:hevc|x265|h[-. ]?265)\b`)
+	reX264          = regexp.MustCompile(`\b(?:x264|h[-. ]?264|avc)\b`)
+	reXvid          = regexp.MustCompile(`\b(?:xvid|divx|avi)\b`)
+	monthByPrefix   = map[string]int{"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12}
 )
 
 type markerKind int
@@ -118,11 +119,10 @@ type marker struct {
 	sub      []string // submatches of the marker, for kindEp and kindSeriesN
 }
 
-// findMarker returns the earliest place where the series name ends. An explicit episode marker
-// (SxxEyy or NxMM) wins over any "Series N", "SN" or " - Series" earlier in the text: those are
-// then part of the series name ("World Series of Poker S01E01", "Agent S2 S01E01"). Likewise
-// "Series N" and "SN" win over a bare " - Series", which only matches a standalone dash-suffixed
-// marker.
+// findMarker returns the place where the series name ends. An explicit episode marker (SxxEyy or
+// NxMM) wins over any "Series N", "SN", " - Series", dated parenthetical or bracket earlier in the
+// text ("World Series of Poker S01E01", "Agent S2 S01E01", "Name [US] S01E02"). Likewise "Series N"
+// and "SN" win over a bare " - Series", dated parentheticals and brackets.
 func findMarker(s string) marker {
 	best := marker{kind: kindNone, pos: len(s) + 1}
 	consider := func(m marker) {
@@ -153,13 +153,13 @@ func findMarker(s string) marker {
 			if m := reSeriesBare.FindStringSubmatchIndex(s); m != nil {
 				consider(marker{kind: kindSeriesBare, pos: m[2], end: m[3]})
 			}
+			if pos := findParenMarker(s); pos >= 0 {
+				consider(marker{kind: kindParen, pos: pos, end: pos})
+			}
+			if pos := strings.IndexByte(s, '['); pos >= 0 {
+				consider(marker{kind: kindBracket, pos: pos, end: pos})
+			}
 		}
-	}
-	if pos := findParenMarker(s); pos >= 0 {
-		consider(marker{kind: kindParen, pos: pos, end: pos})
-	}
-	if pos := strings.IndexByte(s, '['); pos >= 0 {
-		consider(marker{kind: kindBracket, pos: pos, end: pos})
 	}
 	if best.kind == kindNone {
 		return marker{}
@@ -220,6 +220,32 @@ func stripNotes(s string) (string, bool) {
 	}
 	s = reNote.ReplaceAllString(s, " ")
 	return strings.ReplaceAll(s, "*", " "), repack
+}
+
+// stripHeadTags removes bracketed tags and dated parentheticals that sit before an episode or
+// season marker, returning them so country tags, air dates and tech extras are still parsed
+// without polluting the series name. Non-date parentheticals are left in head.
+func stripHeadTags(head string) (cleanHead, moved string) {
+	tags := reBracket.FindAllString(head, -1)
+	head = reBracket.ReplaceAllString(head, " ")
+
+	var b strings.Builder
+	last := 0
+	for _, m := range reParenOptClose.FindAllStringSubmatchIndex(head, -1) {
+		content := head[m[2]:m[3]]
+		if !reParenStart.MatchString(content) || !reFourDigits.MatchString(content) {
+			continue
+		}
+		b.WriteString(head[last:m[0]])
+		b.WriteByte(' ')
+		tags = append(tags, "("+strings.TrimSpace(content)+")")
+		last = m[1]
+	}
+	if last > 0 {
+		b.WriteString(head[last:])
+		head = b.String()
+	}
+	return reSpaces.ReplaceAllString(head, " "), strings.Join(tags, " ")
 }
 
 // stripTrailingTech removes trailing resolution, source, codec and container words from s and
@@ -368,6 +394,14 @@ func Parse(r model.Release, p Profile) Parsed {
 		tail = s[m.pos:]
 	}
 
+	if m.kind == kindEp || m.kind == kindSeriesN || m.kind == kindSeasonOnly {
+		var headTags string
+		head, headTags = stripHeadTags(head)
+		if headTags != "" {
+			tail = strings.TrimSpace(headTags + " " + tail)
+		}
+	}
+
 	head, moved := stripTrailingTech(strings.TrimSpace(head))
 	extras += moved
 	name := strings.Trim(head, nameTrim)
@@ -383,7 +417,7 @@ func Parse(r model.Release, p Profile) Parsed {
 			name, out.Part = strings.TrimSpace(g[1]), intPtr(n)
 		}
 	}
-	if Fold(name) == "" {
+	if Fold(name) == "" || renderName(name) == "" {
 		return fail(ReasonEmptyName)
 	}
 	out.Name, out.EpisodeTitle = name, epTitle
