@@ -49,7 +49,8 @@ flowchart LR
 
 ## Quick start
 
-Multi-arch (`linux/amd64`, `linux/arm64`) signed distroless images are published to
+Use [Getting started](docs/getting-started.md) for the Docker network, writable data directory
+and feed settings required by the example Compose file. Multi-arch signed distroless images are published to
 `ghcr.io/rknightion/rss2torznab:main`.
 
 1. Copy [examples/compose.yml](examples/compose.yml) to `compose.yml` and
@@ -64,8 +65,9 @@ Multi-arch (`linux/amd64`, `linux/arm64`) signed distroless images are published
    ```
 
    The first poll happens 2 to 10 minutes after start.
-4. Once `/health` shows a successful poll, add a Generic Torznab indexer in Prowlarr: URL
-   `http://rss2torznab:8080`, API path `/api`, your API key.
+4. Look for `feed polled` in the container logs before adding the indexer. In Prowlarr, add
+   a **Generic Torznab** indexer with URL `http://rss2torznab:8080`, API path `/api` and your API key.
+   Follow [Connect Prowlarr and Sonarr](docs/connecting-prowlarr-and-sonarr.md) to finish setup.
 
 ## What it does
 
