@@ -413,3 +413,47 @@ func TestBareSeriesDashSuffix(t *testing.T) {
 		}
 	}
 }
+
+func TestNonLatinSeriesNames(t *testing.T) {
+	p := testProfile(t, nil)
+
+	t.Run("purely non-Latin names are unplaced and keep folded search text", func(t *testing.T) {
+		tests := []struct {
+			name     string
+			raw      string
+			typ      string
+			wantFold string
+		}{
+			{"cyrillic", "Северная станция S01E02 (29 Nov 2026) [1080p]", "HD1080p", "северная станция"},
+			{"cjk", "北の港 S03E04 [720p WEB-DL]", "HD720p", "北の港"},
+			{"greek", "Βόρειος Σταθμός (1985) [SD]", "SD", "βόρειος σταθμός"},
+		}
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				got := Parse(model.Release{RawTitle: tt.raw, Type: tt.typ}, p)
+				if got.OK || got.Forms != 0 || got.Reason != ReasonEmptyName {
+					t.Fatalf("Parse(%q): OK=%v Forms=%v Reason=%q; want OK=false Forms=0 Reason=%q",
+						tt.raw, got.OK, got.Forms, got.Reason, ReasonEmptyName)
+				}
+				k := got.Keys()
+				if k.Forms != 0 {
+					t.Errorf("Keys().Forms = %v, want 0", k.Forms)
+				}
+				if !strings.Contains(k.NameFold, tt.wantFold) {
+					t.Errorf("Keys().NameFold = %q, want substring %q", k.NameFold, tt.wantFold)
+				}
+			})
+		}
+	})
+
+	t.Run("mixed Latin and non-Latin name stays renderable", func(t *testing.T) {
+		got := Parse(model.Release{RawTitle: "Harbour Север S01E01 [1080p]", Type: "HD1080p"}, p)
+		if !got.OK || got.Forms != model.FormStandard {
+			t.Fatalf("Parse: OK=%v Forms=%v, want OK=true FormStandard", got.OK, got.Forms)
+		}
+		rendered, ok := Render(got, model.FormStandard, "")
+		if !ok || rendered != "Harbour.S01E01.1080p.HDTV.h264-EXAMPLEGRP" {
+			t.Fatalf("Render = %q, %v", rendered, ok)
+		}
+	})
+}
