@@ -49,10 +49,11 @@ type seriesIndex struct {
 // Matcher maps releases to Sonarr series. It is immutable once built, so it is safe for concurrent
 // use. A nil Matcher matches nothing.
 type Matcher struct {
-	byID     map[int64]*seriesIndex
-	tmdb     map[int64][]int64  // TMDB id to series ids
-	exact    map[string][]int64 // padded folded title to series ids
-	stripped map[string][]int64 // padded year-stripped title to series ids
+	byID      map[int64]*seriesIndex
+	tmdb      map[int64][]int64  // TMDB id to series ids
+	mainExact map[string][]int64 // padded folded main title to series ids
+	altExact  map[string][]int64 // padded folded alternate title to series ids
+	stripped  map[string][]int64 // padded year-stripped title to series ids
 
 	// Umbrella series (see umbrella.go); empty unless built by NewUmbrellaMatcher.
 	umbrella       map[int64]bool
@@ -64,9 +65,16 @@ type Matcher struct {
 
 // NewMatcher indexes series. A title "Name (YYYY)" is stored with and without the year; the
 // year-stripped form only matches a release that carries no country tag, and only when it belongs
-// to exactly one series.
+// to exactly one series. Explicit alternate titles stay distinct from generated year-stripped
+// guesses, while a series' main title takes priority over another series' alternate title.
 func NewMatcher(series []store.Series) *Matcher {
-	m := &Matcher{byID: map[int64]*seriesIndex{}, tmdb: map[int64][]int64{}, exact: map[string][]int64{}, stripped: map[string][]int64{}}
+	m := &Matcher{
+		byID:      map[int64]*seriesIndex{},
+		tmdb:      map[int64][]int64{},
+		mainExact: map[string][]int64{},
+		altExact:  map[string][]int64{},
+		stripped:  map[string][]int64{},
+	}
 	for _, se := range series {
 		if se.TVDBID <= 0 {
 			continue
@@ -82,17 +90,45 @@ func NewMatcher(series []store.Series) *Matcher {
 				guess[" "+g[1]+" "] = true
 			}
 		}
+		alt := map[string]bool{}
+		for _, t := range se.AltTitlesFold {
+			if t != "" {
+				alt[t] = true
+			}
+		}
 		main := " " + normalise.Fold(se.Title) + " "
-		for _, t := range se.TitlesFold {
-			if guess[t] && t != main {
+		seen := map[string]bool{}
+		addTitle := func(t string) {
+			if t == "" || seen[t] {
+				return
+			}
+			seen[t] = true
+			if guess[t] && t != main && !alt[t] {
 				m.stripped[t] = appendID(m.stripped[t], se.TVDBID)
-				continue
+				return
 			}
 			idx.titles = append(idx.titles, t)
-			m.exact[t] = appendID(m.exact[t], se.TVDBID)
+			if main != "  " && t == main {
+				m.mainExact[t] = appendID(m.mainExact[t], se.TVDBID)
+			} else {
+				m.altExact[t] = appendID(m.altExact[t], se.TVDBID)
+			}
+		}
+		for _, t := range se.TitlesFold {
+			addTitle(t)
+		}
+		for _, t := range se.AltTitlesFold {
+			addTitle(t)
 		}
 	}
 	return m
+}
+
+func (m *Matcher) lookupExact(padded string) []int64 {
+	if ids := m.mainExact[padded]; len(ids) > 0 {
+		return ids
+	}
+	return m.altExact[padded]
 }
 
 func appendID(ids []int64, id int64) []int64 {
@@ -123,18 +159,26 @@ func (m *Matcher) Match(k model.Keys) (store.Series, bool) {
 	}
 	var ids []int64
 	if k.Country == "" {
-		ids = m.exact[" "+name+" "]
+		ids = m.lookupExact(" " + name + " ")
 		if len(ids) == 0 {
 			ids = m.stripped[" "+name+" "]
 		}
 	} else {
 		cc := strings.ToLower(k.Country)
-		for _, cand := range []string{name + " " + cc, name} {
-			if cand == name && !slices.Contains(strings.Fields(name), cc) {
-				continue
-			}
-			for _, id := range m.exact[" "+cand+" "] {
+		cands := []string{name + " " + cc}
+		if slices.Contains(strings.Fields(name), cc) {
+			cands = append(cands, name)
+		}
+		for _, cand := range cands {
+			for _, id := range m.mainExact[" "+cand+" "] {
 				ids = appendID(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			for _, cand := range cands {
+				for _, id := range m.altExact[" "+cand+" "] {
+					ids = appendID(ids, id)
+				}
 			}
 		}
 	}
@@ -363,7 +407,13 @@ func toStoreSeries(in []sonarrSeries) []store.Series {
 			typ = "standard"
 		}
 		titles := foldTitles(title, nil)
+		var altTitles []string
 		for _, a := range s.AlternateTitles {
+			if f := normalise.Fold(a.Title); f != "" {
+				if p := " " + f + " "; !slices.Contains(altTitles, p) {
+					altTitles = append(altTitles, p)
+				}
+			}
 			titles = foldTitles(a.Title, titles)
 		}
 		if len(titles) == 0 {
@@ -373,7 +423,7 @@ func toStoreSeries(in []sonarrSeries) []store.Series {
 		if s.TMDBID > 0 {
 			tmdbID = s.TMDBID
 		}
-		out = append(out, store.Series{TVDBID: s.TVDBID, TMDBID: tmdbID, Title: title, SeriesType: typ, TitlesFold: titles})
+		out = append(out, store.Series{TVDBID: s.TVDBID, TMDBID: tmdbID, Title: title, SeriesType: typ, TitlesFold: titles, AltTitlesFold: altTitles})
 	}
 	return out
 }
