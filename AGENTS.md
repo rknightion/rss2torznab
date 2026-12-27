@@ -50,6 +50,10 @@ The repository's task surface is [justfile](justfile) and [semconv.just](semconv
 
 - `just setup` installs pinned `golangci-lint`, downloads Go modules, and installs `web/` npm dependencies.
 - `just check` runs the non-Docker gate (`fmt-check`, `tidy-check`, `lint`, `test`, `web-check`, `vuln`).
+- `just docs-check` checks page kinds, links and `docs.toml` navigation locally using `uv` and the
+  `docs-check` pin in `.github/workflows/ci.yml`. It stays outside `just check` so the Go/Node
+  local gate does not require `uv`; CI's `build / test` job runs the `docs-check` action alongside
+  `just semconv-check`, `just build` and the `just check` recipes.
 - `just semconv-check` validates `telemetry/registry` and checks `internal/telemetry/semconv` and
   `docs/telemetry.md` against the digest-pinned `otel/weaver` image (needs Docker).
 - `just semconv` regenerates `internal/telemetry/semconv` and `docs/telemetry.md` after editing `telemetry/registry`.

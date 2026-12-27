@@ -57,7 +57,25 @@ lint: _install-golangci-lint
 vuln:
     go run golang.org/x/vuln/cmd/govulncheck@{{ govulncheck_version }} ./...
 
-# Run the local check suite (run `just semconv-check` separately when Docker is available)
+# Run the CI docs check (page kinds, links and docs.toml navigation) using the pin in .github/workflows/ci.yml
+[group('check')]
+[no-exit-message]
+docs-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    pin="$(sed -nE "s|^[[:space:]]*(-[[:space:]]*)?uses:[[:space:]]*['\"]?rknightion/[.]github/[.]github/actions/docs-check@([0-9A-Za-z._-]+).*|\2|p" .github/workflows/ci.yml | head -n1 || true)"
+    if [ -z "$pin" ]; then
+        echo "docs-check: no docs-check pin found in .github/workflows/ci.yml" >&2
+        exit 1
+    fi
+    (
+        cache_dir="${UV_CACHE_DIR:-}"
+        for name in "${!UV_@}"; do unset "$name"; done
+        if [ -n "$cache_dir" ]; then export UV_CACHE_DIR="$cache_dir"; fi
+        exec uv run --no-config --quiet "https://raw.githubusercontent.com/rknightion/.github/${pin}/.github/actions/docs-check/docs_check.py"
+    )
+
+# Run the local check suite (run `just semconv-check` with Docker and `just docs-check` with uv separately)
 [group('check')]
 check: fmt-check tidy-check lint test web-check vuln
 
