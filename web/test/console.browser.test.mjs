@@ -117,6 +117,29 @@ test("Shift+Tab scrolls a row control clear of the sticky header", { timeout: 30
   assert.ok(control.y + control.height <= viewport.y + viewport.height, "focused download is cut off at the bottom")
 })
 
+test("results stay usable on short, narrow and text-zoomed pages", { timeout: 45_000 }, async (t) => {
+  const items = Array.from({ length: 8 }, (_, i) => ({ ...release, id: i + 1, title: `Sample ${i + 1}`, guid: `urn:sample:${i + 1}` }))
+  const series = Array.from({ length: 201 }, (_, i) => ({ tvdb_id: i + 1, title: `Series ${i + 1}`, type: "Standard", titles: 1, releases: 1 }))
+  const { page, go } = await consolePage(t, (route, url) => url.pathname.endsWith("/catalogue")
+    ? route.fulfill({ json: { on: true, series, refreshed_at: null } })
+    : route.fulfill({ json: { items, total: 16, page_size: 8, offset: 0 } }))
+
+  for (const [width, height, fontSize] of [[320, 256, ""], [640, 400, ""], [390, 844, ""], [1280, 800, "32px"]]) {
+    await page.setViewportSize({ width, height })
+    for (const view of ["releases", "search?t=tvsearch&q=Sample", "catalogue"]) {
+      await go(view)
+      await page.evaluate((size) => { document.documentElement.style.fontSize = size }, fontSize)
+      const results = page.getByRole("region", { name: "Results" })
+      const [pane, header, row] = await results.evaluate((el) => [
+        el.clientHeight, el.querySelector("thead").offsetHeight, el.querySelector("tbody tr").offsetHeight,
+      ])
+      assert.ok(row > 0 && pane >= header + row, `${view} at ${width}x${height} ${fontSize}: results must show a whole row`)
+      await results.getByRole("link", { name: view === "catalogue" ? "Series 200" : "Sample 8", exact: true }).scrollIntoViewIfNeeded()
+      await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: "Next", exact: true }).scrollIntoViewIfNeeded()
+    }
+  }
+})
+
 async function pressEnter(page, control) {
   await control.focus()
   await page.keyboard.press("Enter")
