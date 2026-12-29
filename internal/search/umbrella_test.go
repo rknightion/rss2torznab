@@ -96,6 +96,39 @@ func TestUmbrellaSearch(t *testing.T) {
 	}
 }
 
+func TestUmbrellaSeasonSearchReplacesOrdinaryItems(t *testing.T) {
+	s := newSearcher(t, umbrellaCatalogue(t), search.Options{},
+		searchtest.Spec{ID: 1, Name: "nannies who shaped the monarchy", Air: "2026-11-28", Forms: daily},
+		searchtest.Spec{ID: 2, Name: "lighthouse keepers secrets", Air: "2026-11-29", Forms: daily, TVDB: ch5, Imported: true},
+		searchtest.Spec{ID: 3, Name: "channel 5 uk documentaries", Air: "2026-11-28", Forms: daily, TVDB: ch5, Imported: true},
+		searchtest.Spec{ID: 4, Name: "unrelated programme", Air: "2026-11-28", Forms: daily, TVDB: ch5, Imported: true},
+	)
+	p := search.Params{T: "tvsearch", TVDBID: i64(ch5), Season: I(2026)}
+	full := do(t, s, p)
+	want := []string{"4:daily", "3:umbrella", "2:umbrella", "1:umbrella"}
+	if got := brief(full); !slices.Equal(got, want) {
+		t.Fatalf("items %v, want %v", got, want)
+	}
+	if got := full.Items[2].Title; got != "Channel.5.UK.Documentaries.S2026E63.1080p.HDTV.h264-GRP" {
+		t.Errorf("replacement title %q, want the umbrella episode title", got)
+	}
+	if full.Total != len(want) {
+		t.Errorf("total %d, want %d", full.Total, len(want))
+	}
+	all := snapshotItems(full.Items)
+	p.Limit = 1
+	for off := 0; off <= len(want); off++ {
+		p.Offset = off
+		page := do(t, s, p)
+		if page.Total != len(want) || page.Offset != off {
+			t.Errorf("offset %d: total=%d, offset=%d; want total=%d, offset=%d", off, page.Total, page.Offset, len(want), off)
+		}
+		if got, wantPage := snapshotItems(page.Items), all[off:min(off+1, len(all))]; !slices.Equal(got, wantPage) {
+			t.Errorf("offset %d: items %+v, want %+v", off, got, wantPage)
+		}
+	}
+}
+
 func TestUmbrellaNeedsTheUmbrellaCatalogue(t *testing.T) {
 	plain := searchtest.Catalogue{Series: []store.Series{
 		{TVDBID: ch5, Title: "Channel 5 (UK) Documentaries", SeriesType: "standard", TitlesFold: []string{" channel 5 uk documentaries ", " ch5 "}},
