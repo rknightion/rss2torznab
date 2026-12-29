@@ -316,6 +316,9 @@ func (im *Importer) release(f map[string]string, now time.Time) (model.Release, 
 	if err != nil || id <= 0 {
 		return r, rowErrf("torrent_id: required, a positive whole number")
 	}
+	if len(f["title"]) > model.MaxTitleBytes {
+		return r, rowErrf("title: must be at most %d bytes", model.MaxTitleBytes)
+	}
 	title := strings.TrimSpace(f["title"])
 	if title == "" {
 		return r, rowErrf("title: required")

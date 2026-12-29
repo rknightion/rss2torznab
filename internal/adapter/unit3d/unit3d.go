@@ -14,6 +14,7 @@ import (
 
 	"github.com/rknightion/rss2torznab/internal/adapter"
 	"github.com/rknightion/rss2torznab/internal/config"
+	"github.com/rknightion/rss2torznab/internal/model"
 )
 
 // Window is how many items a UNIT3D RSS reply holds.
@@ -138,6 +139,9 @@ func (a *Adapter) ParseFeed(body []byte) (adapter.FeedMeta, []adapter.Item, erro
 }
 
 func (a *Adapter) item(ri rawItem) (adapter.Item, bool) {
+	if len(ri.Title) > model.MaxTitleBytes {
+		return adapter.Item{}, false
+	}
 	id := int64(0)
 	cm := commentsID.FindStringSubmatch(ri.Comments)
 	if cm != nil {
