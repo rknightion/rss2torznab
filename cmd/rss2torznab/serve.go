@@ -222,7 +222,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	ui := webui.New(webui.Config{App: cfg, Profile: prof, Version: version, Commit: commit, BuildDate: buildDate, Logger: log},
 		webui.Deps{Store: st, Catalogue: cat, Search: srch, Gate: gate.State, RenameFailedAt: renameFailedAt, Torrent: srv.ServeTorrent})
 
-	httpSrv := &http.Server{Addr: cfg.Listen, Handler: otelhttp.NewHandler(routes(srv.Handler(), ui.Handler()), "rss2torznab"), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 120 * time.Second}
+	httpSrv := newHTTPServer(cfg.Listen, routes(srv.Handler(), ui.Handler()))
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.ListenAndServe() }()
 	log.Info("rss2torznab started", "version", version, "listen", cfg.Listen, "feeds", names, "catalogue", cat != nil)
@@ -247,6 +247,32 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	_ = httpSrv.Shutdown(sctx)
 	<-dlDone
 	return nil
+}
+
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           traceRequests(handler),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       time.Minute,
+		IdleTimeout:       2 * time.Minute,
+		WriteTimeout:      120 * time.Second,
+	}
+}
+
+// traceRequests gives instrumentation the path and the application the full URL.
+func traceRequests(next http.Handler) http.Handler {
+	instrument := otelhttp.NewMiddleware("rss2torznab")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := *r.URL
+		path.RawQuery, path.ForceQuery = "", false
+		view := r.WithContext(r.Context())
+		view.URL, view.RequestURI = &path, path.RequestURI()
+		instrument(http.HandlerFunc(func(w http.ResponseWriter, traced *http.Request) {
+			traced.URL, traced.RequestURI = r.URL, r.RequestURI
+			next.ServeHTTP(w, traced)
+		})).ServeHTTP(w, view)
+	})
 }
 
 // routes sends the Torznab side's paths to it and everything else to the web interface.
