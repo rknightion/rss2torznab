@@ -220,6 +220,42 @@ func TestParseFeedRejects(t *testing.T) {
 	}
 }
 
+func TestParseFeedTorrentIDRange(t *testing.T) {
+	const maxID = "9223372036854775807"
+	const overflowID = "9223372036854775808"
+	const feed = `<rss><channel><item><title>T</title>
+<comments>https://tracker.example.invalid/torrents/%s</comments>
+<link>https://tracker.example.invalid/torrent/download/%s.PLACEHOLDERKEY</link>
+<description>Soaps / SD / 1 GiB</description>
+<pubDate>Sun, 29 Nov 2026 11:30:00 +0000</pubDate></item></channel></rss>`
+	for _, c := range []struct {
+		name, commentsID, linkID string
+		wantID                   int64
+	}{
+		{"comments in range", maxID, "3", 1<<63 - 1},
+		{"link in range", "", maxID, 1<<63 - 1},
+		{"comments overflow", overflowID, "3", 0},
+		{"link overflow", "", overflowID, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			body := fmt.Sprintf(feed, c.commentsID, c.linkID)
+			_, items, err := newAdapter(t, "unknown").ParseFeed([]byte(body))
+			if c.wantID == 0 {
+				if err == nil {
+					t.Fatal("overflowing torrent ID was accepted")
+				}
+				return
+			}
+			if err != nil || len(items) != 1 {
+				t.Fatalf("got %d items and err %v, want one item", len(items), err)
+			}
+			if got := items[0].TorrentID; got != c.wantID {
+				t.Errorf("torrent ID = %d, want %d", got, c.wantID)
+			}
+		})
+	}
+}
+
 func TestParseFeedTitleLength(t *testing.T) {
 	item := func(id int, title string) string {
 		return fmt.Sprintf("<item><title>%s</title><comments>https://tracker.example.invalid/torrents/%d</comments>"+
