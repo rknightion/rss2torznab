@@ -222,7 +222,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	ui := webui.New(webui.Config{App: cfg, Profile: prof, Version: version, Commit: commit, BuildDate: buildDate, Logger: log},
 		webui.Deps{Store: st, Catalogue: cat, Search: srch, Gate: gate.State, RenameFailedAt: renameFailedAt, Torrent: srv.ServeTorrent})
 
-	httpSrv := &http.Server{Addr: cfg.Listen, Handler: otelhttp.NewHandler(routes(srv.Handler(), ui.Handler()), "rss2torznab"), ReadHeaderTimeout: 10 * time.Second, WriteTimeout: 120 * time.Second}
+	httpSrv := newHTTPServer(cfg.Listen, routes(srv.Handler(), ui.Handler()))
 	errc := make(chan error, 1)
 	go func() { errc <- httpSrv.ListenAndServe() }()
 	log.Info("rss2torznab started", "version", version, "listen", cfg.Listen, "feeds", names, "catalogue", cat != nil)
@@ -247,6 +247,15 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	_ = httpSrv.Shutdown(sctx)
 	<-dlDone
 	return nil
+}
+
+func newHTTPServer(addr string, handler http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           otelhttp.NewHandler(handler, "rss2torznab"),
+		ReadHeaderTimeout: 10 * time.Second,
+		WriteTimeout:      120 * time.Second,
+	}
 }
 
 // routes sends the Torznab side's paths to it and everything else to the web interface.
