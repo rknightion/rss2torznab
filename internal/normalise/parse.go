@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 7
+const Version = 8
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search), Reason (why it could not be placed) and the profile
@@ -245,6 +245,28 @@ func foldNameYear(s string) string {
 	return b.String()
 }
 
+// splitDatedNameYear separates a series year and any subtitle before a later calendar date.
+// Keep the date's opening bracket or parenthesis, and any preceding bracketed tags, in the tail.
+func splitDatedNameYear(s string) (year, subtitle, tail string) {
+	y := reParenYear.FindStringSubmatchIndex(s)
+	if y == nil || y[0] != 0 {
+		return "", "", s
+	}
+	after := s[y[1]:]
+	dates := findDates(after)
+	if len(dates) == 0 {
+		return "", "", s
+	}
+	end := dates[0].pos
+	if i := strings.LastIndexAny(after[:end], "()"); i >= 0 && after[i] == '(' {
+		end = i
+	}
+	if i := strings.IndexByte(after[:end], '['); i >= 0 {
+		end = i
+	}
+	return s[y[2]:y[3]], after[:end], after[end:]
+}
+
 // stripNotes removes "*...*" notes and reports whether one of them said REPACK.
 func stripNotes(s string) (string, bool) {
 	repack := false
@@ -372,7 +394,7 @@ func Parse(r model.Release, p Profile) Parsed {
 
 	out := base
 	out.Repack = repack
-	var epTitle, extras, tail string
+	var epTitle, extras, tail, seriesYear string
 	head := s[:m.pos]
 	epLike := m.kind == kindEp || m.kind == kindSeriesN || m.kind == kindSeasonOnly || m.kind == kindSeriesBare
 	seriesMarked, hasTitle := false, false
@@ -431,6 +453,13 @@ func Parse(r model.Release, p Profile) Parsed {
 		}
 	default:
 		tail = s[m.pos:]
+		if m.kind == kindParen && m.pos > 0 {
+			var title, moved string
+			seriesYear, title, tail = splitDatedNameYear(tail)
+			epTitle, moved = stripTrailingTech(strings.TrimRight(title, nameTrim))
+			epTitle = strings.Trim(epTitle, nameTrim)
+			extras += moved
+		}
 	}
 
 	if m.kind == kindEp || m.kind == kindSeriesN || m.kind == kindSeasonOnly {
@@ -445,7 +474,9 @@ func Parse(r model.Release, p Profile) Parsed {
 	extras += moved
 	name := strings.Trim(head, nameTrim)
 	if !epLike {
-		if loc := reSeparator.FindStringIndex(name); loc != nil && loc[0] > 0 {
+		if seriesYear != "" && name != "" {
+			name += " " + seriesYear
+		} else if loc := reSeparator.FindStringIndex(name); loc != nil && loc[0] > 0 {
 			name, epTitle = strings.TrimSpace(name[:loc[0]]), strings.TrimSpace(name[loc[1]:])
 		}
 		if g := rePartOnly.FindStringSubmatch(epTitle); g != nil {
