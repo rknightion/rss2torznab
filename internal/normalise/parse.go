@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 8
+const Version = 9
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search), Reason (why it could not be placed) and the profile
@@ -215,12 +215,15 @@ func episodeMetadata(s string, rangeEnd int) int {
 // findParenMarker returns the offset of the first "(" that opens a date or year.
 func findParenMarker(s string) int {
 	for _, m := range reParen.FindAllStringSubmatchIndex(s, -1) {
-		content := s[m[2]:m[3]]
-		if reParenStart.MatchString(content) && reFourDigits.MatchString(content) {
+		if isDatedParen(s[m[2]:m[3]]) {
 			return m[0]
 		}
 	}
 	return -1
+}
+
+func isDatedParen(content string) bool {
+	return reParenStart.MatchString(content) && reFourDigits.MatchString(content)
 }
 
 // foldNameYear turns a bracketed year that sits before an episode marker ("Name (2024) S02E03")
@@ -279,6 +282,31 @@ func stripNotes(s string) (string, bool) {
 	return strings.ReplaceAll(s, "*", " "), repack
 }
 
+// stripLeadingTags takes complete metadata groups before the name without requiring a later marker.
+func stripLeadingTags(s string) (rest, moved string) {
+	var tags []string
+	for len(s) > 0 {
+		var end int
+		switch s[0] {
+		case '[':
+			if m := reBracket.FindStringIndex(s); m != nil && m[0] == 0 {
+				end = m[1]
+			}
+		case '(':
+			if m := reParenOptClose.FindStringSubmatchIndex(s); m != nil && m[0] == 0 &&
+				s[m[1]-1] == ')' && isDatedParen(s[m[2]:m[3]]) {
+				end = m[1]
+			}
+		}
+		if end == 0 {
+			break
+		}
+		tags = append(tags, s[:end])
+		s = strings.TrimLeft(s[end:], nameTrim)
+	}
+	return s, strings.Join(tags, " ")
+}
+
 // stripHeadTags removes bracketed tags and dated parentheticals that sit before an episode or
 // season marker, returning them so country tags, air dates and tech extras are still parsed
 // without polluting the series name. Non-date parentheticals are left in head.
@@ -290,7 +318,7 @@ func stripHeadTags(head string) (cleanHead, moved string) {
 	last := 0
 	for _, m := range reParenOptClose.FindAllStringSubmatchIndex(head, -1) {
 		content := head[m[2]:m[3]]
-		if !reParenStart.MatchString(content) || !reFourDigits.MatchString(content) {
+		if !isDatedParen(content) {
 			continue
 		}
 		b.WriteString(head[last:m[0]])
@@ -386,10 +414,17 @@ func Parse(r model.Release, p Profile) Parsed {
 	if rePackPhrase.MatchString(s) {
 		return fail(ReasonPackPhrase)
 	}
+	s, leadingTags := stripLeadingTags(s)
+	if s == "" && leadingTags != "" {
+		return fail(ReasonEmptyName)
+	}
 	s = foldNameYear(s)
 	m := findMarker(s)
 	if m.kind == kindNone {
-		return fail(ReasonNoMarker)
+		if leadingTags == "" {
+			return fail(ReasonNoMarker)
+		}
+		m.pos = len(s)
 	}
 
 	out := base
@@ -468,6 +503,9 @@ func Parse(r model.Release, p Profile) Parsed {
 		if headTags != "" {
 			tail = strings.TrimSpace(headTags + " " + tail)
 		}
+	}
+	if leadingTags != "" {
+		tail = strings.TrimSpace(leadingTags + " " + tail)
 	}
 
 	head, moved := stripTrailingTech(strings.TrimSpace(head))
