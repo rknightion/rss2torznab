@@ -341,12 +341,10 @@ func (s *Searcher) Do(ctx context.Context, p Params) (Result, error) {
 		if err != nil {
 			return res, err
 		}
-		plans = s.expand(hits, pl)
-		extra, err := s.umbrellaSearch(ctx, p, filter, plans)
+		plans, err = s.umbrellaSearch(ctx, p, filter, s.expand(hits, pl))
 		if err != nil {
 			return res, err
 		}
-		plans = append(plans, itemPlans(extra)...)
 		res.Total = len(plans)
 	}
 	if offset >= len(plans) {
@@ -465,13 +463,13 @@ func (s *Searcher) renderPage(page []itemPlan) []Item {
 	return out
 }
 
-// umbrellaSearch answers a tvsearch for an umbrella series, named by tvdbid or by a title or alias
-// in q, with a season and optionally a numeric episode: the releases matching those episodes, each
-// served as the umbrella series' episode. Releases already in plans are left out. Any other request
-// gets nothing.
-func (s *Searcher) umbrellaSearch(ctx context.Context, p Params, f store.Filter, plans []itemPlan) ([]Item, error) {
+// umbrellaSearch adds matching umbrella episodes to a tvsearch for a named umbrella series and
+// season, optionally with a numeric episode. An episode replaces an ordinary item for the same
+// release in place or is appended if the release is new. Already planned umbrella items stay put.
+// Other requests leave plans unchanged.
+func (s *Searcher) umbrellaSearch(ctx context.Context, p Params, f store.Filter, plans []itemPlan) ([]itemPlan, error) {
 	if s.umb == nil || p.T != "tvsearch" || p.Season == nil || (p.Ep != nil && p.Ep.IsDate) {
-		return nil, nil
+		return plans, nil
 	}
 	var id int64
 	var ok bool
@@ -480,14 +478,14 @@ func (s *Searcher) umbrellaSearch(ctx context.Context, p Params, f store.Filter,
 		id = *p.TVDBID
 	case strings.TrimSpace(p.Q) != "":
 		if id, ok = s.umb.UmbrellaByTitle(p.Q); !ok {
-			return nil, nil
+			return plans, nil
 		}
 	default:
-		return nil, nil
+		return plans, nil
 	}
 	name, ok := s.umb.UmbrellaName(id)
 	if !ok {
-		return nil, nil
+		return plans, nil
 	}
 	type key struct{ season, episode int }
 	want := map[key]bool{}
@@ -505,31 +503,40 @@ func (s *Searcher) umbrellaSearch(ctx context.Context, p Params, f store.Filter,
 		want[key{e.Season, e.Episode}] = true
 	}
 	if len(want) == 0 {
-		return nil, nil
+		return plans, nil
 	}
 	hits, err := s.umbrellaCandidates(ctx, f, first, last)
 	if err != nil {
 		return nil, err
 	}
-	seen := map[int64]bool{}
-	for _, pl := range plans {
-		seen[pl.item.Release.TorrentID] = true
+	byTorrent := make(map[int64]int, len(plans))
+	for i, pl := range plans {
+		byTorrent[pl.item.Release.TorrentID] = i
 	}
-	var out []Item
 	for _, h := range hits {
-		if seen[h.Release.TorrentID] {
+		torrentID := h.Release.TorrentID
+		i, exists := byTorrent[torrentID]
+		if exists && plans[i].item.Umbrella != nil {
 			continue
 		}
 		for _, e := range s.umb.MatchUmbrella(h) {
 			if e.TVDBID != id || !want[key{e.Season, e.Episode}] {
 				continue
 			}
-			if it, ok := s.umbrellaItem(h, e, name); ok {
-				out = append(out, it)
+			it, ok := s.umbrellaItem(h, e, name)
+			if !ok {
+				continue
 			}
+			if exists {
+				plans[i] = itemPlan{item: it}
+			} else {
+				byTorrent[torrentID] = len(plans)
+				plans = append(plans, itemPlan{item: it})
+			}
+			break
 		}
 	}
-	return out, nil
+	return plans, nil
 }
 
 // umbrellaItem serves a release as episode e of the umbrella series called name, with that
