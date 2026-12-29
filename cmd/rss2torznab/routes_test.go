@@ -1,17 +1,22 @@
 package main
 
 import (
+	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/rknightion/rss2torznab/internal/config"
 	"github.com/rknightion/rss2torznab/internal/torznab"
+	"github.com/rknightion/rss2torznab/internal/webui"
 )
 
 func TestServerSpanPaths(t *testing.T) {
@@ -50,6 +55,39 @@ func TestServerSpanPaths(t *testing.T) {
 		if !found {
 			t.Errorf("%s: no matching server span", tc.path)
 		}
+	}
+}
+
+func TestServerDeadlines(t *testing.T) {
+	ui := webui.New(webui.Config{App: &config.Config{APIKey: "PLACEHOLDERKEY"}}, webui.Deps{})
+	srv := newHTTPServer("", routes(http.NotFoundHandler(), ui.Handler()))
+	if srv.ReadTimeout != time.Minute || srv.IdleTimeout != 2*time.Minute {
+		t.Errorf("read timeout %v, idle timeout %v", srv.ReadTimeout, srv.IdleTimeout)
+	}
+	srv.ReadTimeout /= 300 // Scale one minute to 200 ms for the loopback request.
+	ts := httptest.NewUnstartedServer(nil)
+	ts.Config = srv
+	ts.Start()
+	defer ts.Close()
+
+	conn, err := net.DialTimeout("tcp", ts.Listener.Addr().String(), 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := conn.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	const partial = "POST /ui/api/login HTTP/1.1\r\nHost: app.example.invalid\r\nContent-Length: 32\r\n\r\n{"
+	if _, err := io.WriteString(conn, partial); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatalf("waiting for server to close connection: %v", err)
+	}
+	if !strings.HasPrefix(string(reply), "HTTP/1.1 400 ") {
+		t.Fatal("expected a bad request response to incomplete sign-in")
 	}
 }
 
