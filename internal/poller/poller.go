@@ -192,7 +192,15 @@ func (p *Poller) Run(ctx context.Context) error {
 	p.setLastSuccess(st.LastSuccessAt)
 	defer p.collector.ReportLastSuccess(p.lastSuccess)()
 
-	start := p.firstStart(st, p.clk.Now())
+	now := p.clk.Now()
+	if limit := now.Add(adapter.MaxFeedTTL); st.NextPollAt.After(limit) {
+		// Save the limit so another restart cannot move it further away.
+		st.NextPollAt = limit
+		if err := p.cfg.Store.SaveFeedState(sctx, st); err != nil {
+			return err
+		}
+	}
+	start := p.firstStart(st, now)
 	for {
 		if d := start.Sub(p.clk.Now()); d > 0 {
 			select {

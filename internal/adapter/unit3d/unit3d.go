@@ -111,8 +111,8 @@ func (a *Adapter) ParseFeed(body []byte) (adapter.FeedMeta, []adapter.Item, erro
 		return adapter.FeedMeta{}, nil, errors.New("unit3d: RSS feed has no channel")
 	}
 	meta := adapter.FeedMeta{Items: len(doc.Channel.Items), Window: Window}
-	if m, err := strconv.Atoi(strings.TrimSpace(doc.Channel.TTL)); err == nil && m > 0 {
-		meta.TTL = time.Duration(m) * time.Minute
+	if m, err := strconv.ParseInt(strings.TrimSpace(doc.Channel.TTL), 10, 64); m > 0 && (err == nil || errors.Is(err, strconv.ErrRange)) {
+		meta.TTL = min(time.Duration(m), adapter.MaxFeedTTL/time.Minute) * time.Minute
 	}
 	items := make([]adapter.Item, 0, len(doc.Channel.Items))
 	seen := make(map[int64]bool, len(doc.Channel.Items))
