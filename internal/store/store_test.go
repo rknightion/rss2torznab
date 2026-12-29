@@ -175,7 +175,8 @@ func TestFiltersAndQualifiers(t *testing.T) {
 		}
 		return out
 	}
-	if got := ids(SearchQuery{Tokens: []string{"utopia"}, QualCountry: "NZ", Filter: Filter{ExcludeTypes: []string{"Radio"}}}); len(got) != 1 || got[0] != 2 {
+	allowed := Filter{Types: []string{"HD1080p"}}
+	if got := ids(SearchQuery{Tokens: []string{"utopia"}, QualCountry: "NZ", Filter: allowed}); len(got) != 1 || got[0] != 2 {
 		t.Fatalf("NZ qualifier: got %v, want only the untagged release", got)
 	}
 	d := model.Date{Year: 2026, Month: 11, Day: 29}
@@ -183,8 +184,8 @@ func TestFiltersAndQualifiers(t *testing.T) {
 		t.Fatalf("air date: got %v", got)
 	}
 	_ = s.MarkGone(ctx, 2, t0)
-	if got := ids(SearchQuery{Tokens: []string{"utopia"}, Filter: Filter{ExcludeTypes: []string{"Radio"}}}); len(got) != 1 || got[0] != 1 {
-		t.Fatalf("gone release still served: %v", got)
+	if got := ids(SearchQuery{Tokens: []string{"utopia"}, Filter: allowed}); len(got) != 1 || got[0] != 1 {
+		t.Fatalf("type allow-list and gone filter: got %v, want [1]", got)
 	}
 }
 

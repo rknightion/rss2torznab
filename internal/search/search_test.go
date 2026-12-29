@@ -266,7 +266,7 @@ func TestExcludedCategoryNeverShortensAPage(t *testing.T) {
 }
 
 func TestCategoriesAndExcludedTypes(t *testing.T) {
-	s := newSearcher(t, nil, search.Options{ExcludeTypes: []string{"Radio"}},
+	s := newSearcher(t, nil, search.Options{TypeCategories: testTypes},
 		searchtest.Spec{ID: 1, Name: "sd show", Type: "SD", Season: I(1), Ep: I(1), Forms: std},
 		searchtest.Spec{ID: 2, Name: "hd show", Type: "HD720p", Season: I(1), Ep: I(1), Forms: std},
 		searchtest.Spec{ID: 3, Name: "uhd show", Type: "HD2160p Pack", Season: I(1), Pack: true, Forms: pack},

@@ -79,7 +79,6 @@ type Store interface {
 // Options are the deployment's serving rules.
 type Options struct {
 	CountryTags        []string // profile country codes, any case
-	ExcludeTypes       []string // site types never served (Radio)
 	ExcludeCategoryIDs []int    // site.exclude_categories
 	// TypeCategories maps each served site type to its Torznab category (CatSD, CatHD or CatUHD).
 	// A type missing from it is never served. It comes from the deployment's site.types.
@@ -304,7 +303,7 @@ func (s *Searcher) Do(ctx context.Context, p Params) (Result, error) {
 	if len(types) == 0 {
 		return res, nil
 	}
-	filter := store.Filter{Types: types, ExcludeTypes: s.opts.ExcludeTypes, ExcludeCategoryIDs: s.opts.ExcludeCategoryIDs}
+	filter := store.Filter{Types: types, ExcludeCategoryIDs: s.opts.ExcludeCategoryIDs}
 	pl, ok := s.plan(p, filter)
 	if !ok {
 		return res, nil
