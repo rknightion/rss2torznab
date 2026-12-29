@@ -316,9 +316,13 @@ export function ListPage({
               onChange={(event) => update({ query: event.currentTarget.value, segment: active })}
             />
           </div>
-          {resultSummary && (
-            <span className="text-sm tabular-nums text-ink-muted">{resultSummary}</span>
-          )}
+          <span
+            role="status"
+            aria-atomic="true"
+            className={cn("text-sm tabular-nums text-ink-muted", !resultSummary && "sr-only")}
+          >
+            {resultSummary}
+          </span>
         </div>
         <TabsContent
           key={active}
@@ -462,7 +466,8 @@ export function ListPage({
                         <TableCell className="text-right">
                           {row.outdated !== undefined && (
                             <Meter
-                              className="w-20 align-middle"
+                              aria-label="Outdated packages"
+                              className="min-w-20 align-middle"
                               value={row.outdated}
                               max={row.outdatedMax}
                               failAt={
