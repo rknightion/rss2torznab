@@ -12,7 +12,7 @@ This page explains how rss2torznab turns a house-style title such as `Show S02E0
 
 Sonarr ranks and imports releases by parsing their names. A tracker's own titles often put the date, extras and notes in places Sonarr does not read. rss2torznab keeps the raw title in the store and renders scene-style names from it each time it answers a query. The raw title is never changed, so changing a rule changes what is served for releases you already hold. At start-up the service re-derives the stored search keys in the background when the rules or your title settings have changed.
 
-The series name ends at the first episode or season marker, or, when none is present, at the first date or bracket. Any bracketed tag or dated parenthetical before an episode or season marker is still read as metadata without becoming part of the series name. The marker, the date and the bracketed extras are read next, and the result is rendered in one or more forms.
+Leading bracketed tags and dates or years in parentheses are read as metadata, even on daily and one-off titles. A title made up only of metadata is left raw. The series name that follows ends at the first episode or season marker, or, when none is present, at the date or bracket that starts the metadata after the name. Bracketed tags and dated parentheticals between the name and an episode or season marker are also read as metadata.
 
 ## The forms
 
@@ -42,7 +42,7 @@ The country tag is added to standard, daily and pack names. `REPACK` is added to
 
 **Season packs.** A `Series N` or `SN` title with no episode number is a pack when its site type has `pack: true`, or when nothing after the marker names an episode: no episode title and no single air date. Any other such title is one episode of that series. Its season is dropped because the episode is unknown, and it is served by air date, or left unplaced if it has none.
 
-**Dates and years.** One valid date in the part after the name is the air date. It can be written `29 Nov 2026`, `Nov 29 2026`, `8th Oct 2026`, `04 October 2026`, `29/11/2026` (day first) or `2026-10-02`. More than one date, such as a range, gives a year and no air date. A bracketed year such as `(2024)` is used as the year when there is no air date.
+**Dates and years.** One valid date in the part after the name is the air date. It can be written `29 Nov 2026`, `Nov 29 2026`, `8th Oct 2026`, `04 October 2026`, `29/11/2026` (day first) or `2026-10-02`. More than one date, such as a range, gives a year and no air date. A year in parentheses before a later calendar date stays in the series name, so the catalogue can distinguish series with the same name. Any subtitle between that year and the date is kept for episode-title searches. With no later date or episode or season marker, the year is the release year.
 
 **Parts.** `Part 2` after a separator gives a part number, which a one-off keeps as `Part2`. With `site.part_as_episode: true` and no season, `Part N` is rendered as `S01EN` instead.
 
@@ -145,7 +145,7 @@ Night Quiz [540p mp4]	raw	Night Quiz [540p mp4]	false	no-form
 | --- | --- |
 | `pack-phrase` | The title contains `daily pack`, `weekly pack`, `monthly pack`, `yearly pack` or `annual pack`. |
 | `no-marker` | No episode marker, date, year or bracket was found in the title. |
-| `empty-name` | Nothing remained for the series name before the marker. |
+| `empty-name` | Nothing remained for the series name after leading metadata was removed or before the marker. |
 | `series-episode-no-date` | A `Series N` or `SN` title with episode text in a non-pack type had no episode number or air date. |
 | `no-form` | A marker was found, but no episode number, season pack, air date or year produced a form. |
 

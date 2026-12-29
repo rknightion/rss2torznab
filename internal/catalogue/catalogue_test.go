@@ -235,6 +235,45 @@ func TestRefreshStoresCatalogueAndRecomputesTVDB(t *testing.T) {
 	}
 }
 
+func TestDailySeriesYearMatchesCatalogue(t *testing.T) {
+	ctx := context.Background()
+	var mode atomic.Int32
+	srv := sonarr(t, []byte(`[
+		{"id":1,"title":"Cedar Point","tvdbId":1001,"seriesType":"daily"},
+		{"id":2,"title":"Cedar Point (2024)","tvdbId":1002,"seriesType":"daily"}
+	]`), &mode)
+	st := openStore(t)
+	seed(t, st, false, 1, "Cedar Point (2024) - Special Guest (29 Nov 2026) [1080p]", nil)
+	if err := New(st, srv.URL, testKey).Refresh(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := tvdbOf(t, st, 1); got != 1002 {
+		t.Errorf("daily release matched TVDB id %d, want 1002", got)
+	}
+	hits, err := st.Search(ctx, store.SearchQuery{
+		Tokens: []string{"special", "guest"}, IncludeEpisodeTitle: true,
+		AirDate: &model.Date{Year: 2026, Month: 11, Day: 29},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Release.TorrentID != 1 {
+		t.Errorf("subtitle search matched %d releases, want the daily release", len(hits))
+	}
+
+	seed(t, st, false, 2, "Cedar Point (2024) [720p] - Guest Panel (30 Nov 2026)", nil)
+	hits, err = st.Search(ctx, store.SearchQuery{
+		Tokens: []string{"guest", "panel"}, IncludeEpisodeTitle: true,
+		AirDate: &model.Date{Year: 2026, Month: 11, Day: 30},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(hits) != 1 || hits[0].Release.TorrentID != 2 {
+		t.Errorf("subtitle search after a tag matched %d releases, want the daily release", len(hits))
+	}
+}
+
 func TestFailedRefreshKeepsOldCatalogue(t *testing.T) {
 	ctx := context.Background()
 	var mode atomic.Int32

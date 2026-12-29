@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 6
+const Version = 11
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search), Reason (why it could not be placed) and the profile
@@ -114,9 +114,10 @@ const (
 )
 
 type marker struct {
-	kind     markerKind
-	pos, end int
-	sub      []string // submatches of the marker, for kindEp and kindSeriesN
+	kind       markerKind
+	pos, end   int
+	sub        []string // submatches of the marker, for kindEp and kindSeriesN
+	hyphenMeta bool     // an attached date or year starts at end
 }
 
 // findMarker returns the place where the series name ends. An explicit episode marker (SxxEyy or
@@ -132,21 +133,28 @@ func findMarker(s string) marker {
 	}
 	explicit := false
 	if m := reEp.FindStringSubmatchIndex(s); m != nil {
-		consider(marker{kindEp, m[0], m[1], submatches(s, m)})
+		ep := marker{kind: kindEp, pos: m[0], end: m[1]}
+		if i := episodeMetadata(s[m[5]:], m[1]-m[5], s[m[4]:m[5]]); i >= 0 {
+			ep.end, ep.hyphenMeta = m[5]+i, true
+			ep.sub = reEp.FindStringSubmatch(s[ep.pos:ep.end])
+		} else {
+			ep.sub = submatches(s, m)
+		}
+		consider(ep)
 		explicit = true
 	}
 	if m := reNxM.FindStringSubmatchIndex(s); m != nil {
-		consider(marker{kindEp, m[0], m[1], append(submatches(s, m), "")})
+		consider(marker{kind: kindEp, pos: m[0], end: m[1], sub: append(submatches(s, m), "")})
 		explicit = true
 	}
 	if !explicit {
 		hasSeason := false
 		if m := reSeriesN.FindStringSubmatchIndex(s); m != nil {
-			consider(marker{kindSeriesN, m[0], m[1], submatches(s, m)})
+			consider(marker{kind: kindSeriesN, pos: m[0], end: m[1], sub: submatches(s, m)})
 			hasSeason = true
 		}
 		if m := reSOnly.FindStringSubmatchIndex(s); m != nil {
-			consider(marker{kindSeasonOnly, m[0], m[1], submatches(s, m)})
+			consider(marker{kind: kindSeasonOnly, pos: m[0], end: m[1], sub: submatches(s, m)})
 			hasSeason = true
 		}
 		if !hasSeason {
@@ -177,15 +185,52 @@ func submatches(s string, idx []int) []string {
 	return out
 }
 
+func validEpisodeRange(from, to int) bool { return to >= from && to-from <= 99 }
+
+// episodeMetadata finds a date or year that the episode expression started to consume as a
+// bare range end. s starts after the first episode number; rangeEnd is the end of the match in s.
+// A bare year loses to a valid range end, but a complete calendar date is still metadata.
+func episodeMetadata(s string, rangeEnd int, firstEpisode string) int {
+	if !strings.Contains(s[:rangeEnd], "-") {
+		return -1
+	}
+	from, _ := strconv.Atoi(firstEpisode)
+	end := rangeEnd
+	for _, y := range reYear.FindAllStringIndex(s[:rangeEnd], -1) {
+		if y[0] > 0 && s[y[0]-1] == '-' {
+			to, _ := strconv.Atoi(s[y[0]:y[1]])
+			if !validEpisodeRange(from, to) {
+				end = y[0] - 1
+				break
+			}
+		}
+	}
+	for _, d := range findDates(s) {
+		if d.pos > end {
+			break
+		}
+		if d.pos > 0 && s[d.pos-1] == '-' {
+			return d.pos - 1
+		}
+	}
+	if end < rangeEnd {
+		return end
+	}
+	return -1
+}
+
 // findParenMarker returns the offset of the first "(" that opens a date or year.
 func findParenMarker(s string) int {
 	for _, m := range reParen.FindAllStringSubmatchIndex(s, -1) {
-		content := s[m[2]:m[3]]
-		if reParenStart.MatchString(content) && reFourDigits.MatchString(content) {
+		if isDatedParen(s[m[2]:m[3]]) {
 			return m[0]
 		}
 	}
 	return -1
+}
+
+func isDatedParen(content string) bool {
+	return reParenStart.MatchString(content) && reFourDigits.MatchString(content)
 }
 
 // foldNameYear turns a bracketed year that sits before an episode marker ("Name (2024) S02E03")
@@ -210,6 +255,33 @@ func foldNameYear(s string) string {
 	return b.String()
 }
 
+// splitDatedNameYear separates a series year and any subtitle before a later calendar date.
+// Keep the date's opening bracket or parenthesis, and any preceding bracketed tags, in the tail.
+func splitDatedNameYear(s string) (year, subtitle, tail string) {
+	y := reParenYear.FindStringSubmatchIndex(s)
+	if y == nil || y[0] != 0 {
+		return "", "", s
+	}
+	after := s[y[1]:]
+	dates := findDates(after)
+	if len(dates) == 0 {
+		return "", "", s
+	}
+	end := dates[0].pos
+	if i := strings.LastIndexAny(after[:end], "()"); i >= 0 && after[i] == '(' {
+		end = i
+	}
+	if i := strings.LastIndexAny(after[:end], "[]"); i >= 0 && after[i] == '[' {
+		end = i
+	}
+	subtitle, tail = after[:end], after[end:]
+	if tags := reBracket.FindAllString(subtitle, -1); len(tags) > 0 {
+		subtitle = reSpaces.ReplaceAllString(reBracket.ReplaceAllString(subtitle, " "), " ")
+		tail = strings.Join(tags, " ") + " " + tail
+	}
+	return s[y[2]:y[3]], subtitle, tail
+}
+
 // stripNotes removes "*...*" notes and reports whether one of them said REPACK.
 func stripNotes(s string) (string, bool) {
 	repack := false
@@ -220,6 +292,31 @@ func stripNotes(s string) (string, bool) {
 	}
 	s = reNote.ReplaceAllString(s, " ")
 	return strings.ReplaceAll(s, "*", " "), repack
+}
+
+// stripLeadingTags takes complete metadata groups before the name without requiring a later marker.
+func stripLeadingTags(s string) (rest, moved string) {
+	var tags []string
+	for len(s) > 0 {
+		var end int
+		switch s[0] {
+		case '[':
+			if m := reBracket.FindStringIndex(s); m != nil && m[0] == 0 {
+				end = m[1]
+			}
+		case '(':
+			if m := reParenOptClose.FindStringSubmatchIndex(s); m != nil && m[0] == 0 &&
+				s[m[1]-1] == ')' && isDatedParen(s[m[2]:m[3]]) {
+				end = m[1]
+			}
+		}
+		if end == 0 {
+			break
+		}
+		tags = append(tags, s[:end])
+		s = strings.TrimLeft(s[end:], nameTrim)
+	}
+	return s, strings.Join(tags, " ")
 }
 
 // stripHeadTags removes bracketed tags and dated parentheticals that sit before an episode or
@@ -233,7 +330,7 @@ func stripHeadTags(head string) (cleanHead, moved string) {
 	last := 0
 	for _, m := range reParenOptClose.FindAllStringSubmatchIndex(head, -1) {
 		content := head[m[2]:m[3]]
-		if !reParenStart.MatchString(content) || !reFourDigits.MatchString(content) {
+		if !isDatedParen(content) {
 			continue
 		}
 		b.WriteString(head[last:m[0]])
@@ -269,7 +366,7 @@ type datePos struct {
 }
 
 // findDates returns every valid calendar date in s, in order.
-func findDates(s string) []model.Date {
+func findDates(s string) []datePos {
 	var found []datePos
 	add := func(pos, y, mo, d int) {
 		if dt := (model.Date{Year: y, Month: mo, Day: d}); dt.Valid() {
@@ -295,11 +392,7 @@ func findDates(s string) []model.Date {
 		add(m[0], atoi(g[3]), atoi(g[2]), atoi(g[1]))
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].pos < found[j].pos })
-	out := make([]model.Date, len(found))
-	for i, f := range found {
-		out[i] = f.date
-	}
-	return out
+	return found
 }
 
 func intPtr(n int) *int { return &n }
@@ -333,15 +426,22 @@ func Parse(r model.Release, p Profile) Parsed {
 	if rePackPhrase.MatchString(s) {
 		return fail(ReasonPackPhrase)
 	}
+	s, leadingTags := stripLeadingTags(s)
+	if s == "" && leadingTags != "" {
+		return fail(ReasonEmptyName)
+	}
 	s = foldNameYear(s)
 	m := findMarker(s)
 	if m.kind == kindNone {
-		return fail(ReasonNoMarker)
+		if leadingTags == "" {
+			return fail(ReasonNoMarker)
+		}
+		m.pos = len(s)
 	}
 
 	out := base
 	out.Repack = repack
-	var epTitle, extras, tail string
+	var epTitle, extras, tail, seriesYear string
 	head := s[:m.pos]
 	epLike := m.kind == kindEp || m.kind == kindSeriesN || m.kind == kindSeasonOnly || m.kind == kindSeriesBare
 	seriesMarked, hasTitle := false, false
@@ -353,7 +453,7 @@ func Parse(r model.Release, p Profile) Parsed {
 		if m.sub[3] != "" {
 			to, _ = strconv.Atoi(m.sub[3])
 		}
-		if to < from || to-from > 99 {
+		if !validEpisodeRange(from, to) {
 			to = from
 		}
 		out.Season, out.EpisodeFrom, out.EpisodeTo = intPtr(season), intPtr(from), intPtr(to)
@@ -361,7 +461,15 @@ func Parse(r model.Release, p Profile) Parsed {
 		n, _ := strconv.Atoi(m.sub[1])
 		out.Season, seriesMarked = intPtr(n), true
 	}
-	if epLike {
+	var bareYear *int
+	switch {
+	case m.hyphenMeta:
+		tail = s[m.end:]
+		if y := reYear.FindStringSubmatchIndex(tail); y != nil && y[0] == 1 {
+			n, _ := strconv.Atoi(tail[y[2]:y[3]])
+			bareYear = intPtr(n)
+		}
+	case epLike:
 		rest := s[m.end:]
 		if seriesMarked {
 			// "Series 2 Episode 3" is an episode, not a pack.
@@ -390,8 +498,15 @@ func Parse(r model.Release, p Profile) Parsed {
 			residue, _ := stripTrailingTech(mid)
 			hasTitle = namesEpisode(residue)
 		}
-	} else {
+	default:
 		tail = s[m.pos:]
+		if m.kind == kindParen && m.pos > 0 {
+			var title, moved string
+			seriesYear, title, tail = splitDatedNameYear(tail)
+			epTitle, moved = stripTrailingTech(strings.TrimRight(title, nameTrim))
+			epTitle = strings.Trim(epTitle, nameTrim)
+			extras += moved
+		}
 	}
 
 	if m.kind == kindEp || m.kind == kindSeriesN || m.kind == kindSeasonOnly {
@@ -401,12 +516,17 @@ func Parse(r model.Release, p Profile) Parsed {
 			tail = strings.TrimSpace(headTags + " " + tail)
 		}
 	}
+	if leadingTags != "" {
+		tail = strings.TrimSpace(leadingTags + " " + tail)
+	}
 
 	head, moved := stripTrailingTech(strings.TrimSpace(head))
 	extras += moved
 	name := strings.Trim(head, nameTrim)
 	if !epLike {
-		if loc := reSeparator.FindStringIndex(name); loc != nil && loc[0] > 0 {
+		if seriesYear != "" && name != "" {
+			name += " " + seriesYear
+		} else if loc := reSeparator.FindStringIndex(name); loc != nil && loc[0] > 0 {
 			name, epTitle = strings.TrimSpace(name[:loc[0]]), strings.TrimSpace(name[loc[1]:])
 		}
 		if g := rePartOnly.FindStringSubmatch(epTitle); g != nil {
@@ -426,12 +546,13 @@ func Parse(r model.Release, p Profile) Parsed {
 	dates := findDates(tail)
 	switch {
 	case len(dates) == 1:
-		d := dates[0]
+		d := dates[0].date
 		out.AirDate = &d
 	case len(dates) > 1:
-		out.Year = intPtr(dates[len(dates)-1].Year)
-	}
-	if out.AirDate == nil && out.Year == nil {
+		out.Year = intPtr(dates[len(dates)-1].date.Year)
+	case bareYear != nil:
+		out.Year = bareYear
+	default:
 		for _, g := range reParen.FindAllStringSubmatch(tail, -1) {
 			if y := reYear.FindStringSubmatch(g[1]); y != nil {
 				n, _ := strconv.Atoi(y[1])
