@@ -7,8 +7,8 @@
 // "npx shadcn add" installs, so their dependencies are followed the same way.
 import { execFileSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
-import { dirname, join } from "node:path"
+import { mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from "node:fs"
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const web = dirname(fileURLToPath(import.meta.url))
@@ -35,8 +35,10 @@ const EXTRAS = {
 
 const sha = (b) => createHash("sha256").update(b).digest("hex")
 
+const readLock = () => JSON.parse(readFileSync(lockPath, "utf8"))
+
 function check() {
-  const lock = JSON.parse(readFileSync(lockPath, "utf8"))
+  const lock = readLock()
   const bad = Object.entries(lock.files).filter(([path, want]) => {
     try {
       return sha(readFileSync(join(root, path))) !== want
@@ -50,6 +52,12 @@ function check() {
 }
 
 function vendor(source) {
+  let previous = {}
+  try {
+    previous = readLock().files
+  } catch (err) {
+    if (err.code !== "ENOENT") throw err
+  }
   const files = new Map()
   const seen = new Set()
   const visit = (name) => {
@@ -67,6 +75,20 @@ function vendor(source) {
     mkdirSync(dirname(join(root, path)), { recursive: true })
     writeFileSync(join(root, path), body)
     lock.files[path] = sha(body)
+  }
+  for (const path of Object.keys(previous)) {
+    const dest = resolve(root, path)
+    if (isAbsolute(path) || !dest.startsWith(root + sep)) {
+      throw new Error(`design-system: invalid previous lock path ${path}`)
+    }
+    if (files.has(relative(root, dest))) continue
+    try {
+      const parent = dirname(dest)
+      if (realpathSync(parent) !== parent) throw new Error(`design-system: redirected parent for ${path}`)
+      unlinkSync(dest)
+    } catch (err) {
+      if (err.code !== "ENOENT") throw err
+    }
   }
   writeFileSync(lockPath, JSON.stringify(lock, null, 2) + "\n")
   console.log(`design-system: vendored ${files.size} files from ${lock.commit.slice(0, 12)}`)
