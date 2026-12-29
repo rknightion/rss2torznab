@@ -331,6 +331,21 @@ func TestMatchUmbrellaKeepsTheCarriedUmbrellaID(t *testing.T) {
 	}
 }
 
+func TestMatchUmbrellaCarriedIDOverridesExactTitle(t *testing.T) {
+	own := uep(ch5Docs, 2026, 3, "2026-01-05", "Harbour Lights at Night")
+	other := uep(ch4Docs, 2026, 8, "2026-01-05", "Harbour Lights")
+	m := NewUmbrellaMatcher(umbrellaSeries(), []int64{ch5Docs, ch4Docs}, []store.UmbrellaEpisode{own, other})
+	h := hitOf("Harbour Lights", "2026-01-05", time.Time{}, nil)
+	if got := m.MatchUmbrella(h); len(got) != 0 {
+		t.Errorf("without carried id: matched %+v, want no match for an exact non-umbrella title", got)
+	}
+	id := ch5Docs
+	h.Release.TVDBID = &id
+	if got := m.MatchUmbrella(h); len(got) != 1 || got[0] != own {
+		t.Errorf("with carried id: matched %+v, want only episode 3 of the carried umbrella series", got)
+	}
+}
+
 // Releases named after their strand are matched by air date and the rest of the name, whatever
 // numbers they carry.
 func TestMatchStrand(t *testing.T) {
