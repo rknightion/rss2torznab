@@ -45,7 +45,6 @@ type Item struct {
 
 // Adapter is everything site-specific. Implementations hold their own secrets and never log them.
 type Adapter interface {
-	Name() string
 	FeedURL(f FeedConfig) string
 	ParseFeed(body []byte) (FeedMeta, []Item, error)
 	DownloadURL(torrentID int64) string

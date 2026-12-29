@@ -135,7 +135,7 @@ func newHarness(t *testing.T, withCatalogue bool, specs ...searchtest.Spec) *har
 		APIKey: apiKey, PublicURL: "http://rss2torznab:8080/", Seeders: 5, Peers: 6, WaitMax: 70 * time.Second,
 		SiteBaseURL: "https://tracker.example.invalid", HasCatalogue: withCatalogue, Now: func() time.Time { return now },
 	}, torznab.Deps{
-		Search:   search.New(st, searchtest.Fold, searchtest.Renderer{}, cat, search.Options{ExcludeTypes: []string{"Radio"}, TypeCategories: testTypes}),
+		Search:   search.New(st, searchtest.Fold, searchtest.Renderer{}, cat, search.Options{TypeCategories: testTypes}),
 		Releases: st, Fetch: ft, Source: fakeSource{},
 		Health: &health.Checker{Store: st, Feeds: st, FeedNames: []string{"latest"}, Gate: st, Now: func() time.Time { return now }},
 	})

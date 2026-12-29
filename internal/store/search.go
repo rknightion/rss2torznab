@@ -18,7 +18,6 @@ type Hit struct {
 // Filter limits which releases are served.
 type Filter struct {
 	Types              []string // allowed site types; empty means all
-	ExcludeTypes       []string
 	ExcludeCategoryIDs []int
 	IncludeGone        bool
 }
@@ -67,13 +66,6 @@ func (f Filter) apply(w *where) {
 			a[i] = t
 		}
 		w.add("type IN ("+placeholders(len(a))+")", a...)
-	}
-	if len(f.ExcludeTypes) > 0 {
-		a := make([]any, len(f.ExcludeTypes))
-		for i, t := range f.ExcludeTypes {
-			a[i] = t
-		}
-		w.add("type NOT IN ("+placeholders(len(a))+")", a...)
 	}
 	if len(f.ExcludeCategoryIDs) > 0 {
 		a := make([]any, len(f.ExcludeCategoryIDs))

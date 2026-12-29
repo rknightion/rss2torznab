@@ -59,9 +59,6 @@ func New(cfg config.Site) (*Adapter, error) {
 	return &Adapter{base: strings.TrimRight(cfg.BaseURL, "/"), key: cfg.RSSKey, mode: mode}, nil
 }
 
-// Name returns "unit3d".
-func (a *Adapter) Name() string { return "unit3d" }
-
 // FeedURL returns {base_url}/rss/{feed id}.{rss_key}. It carries the key: never log it.
 func (a *Adapter) FeedURL(f adapter.FeedConfig) string {
 	return a.base + "/rss/" + strconv.Itoa(f.ID) + "." + a.key

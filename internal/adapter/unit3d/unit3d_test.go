@@ -43,9 +43,6 @@ func TestURLs(t *testing.T) {
 		if got, want := a.DownloadURL(900101), "https://tracker.example.invalid/torrent/download/900101."+key; got != want {
 			t.Errorf("DownloadURL = %q, want %q", got, want)
 		}
-		if a.Name() != "unit3d" {
-			t.Errorf("Name = %q", a.Name())
-		}
 	}
 }
 

@@ -219,12 +219,16 @@ func TestProfileHash(t *testing.T) {
 		"strip":   func(s *config.Site) { s.TitleStrip = []string{"^X"} },
 		"country": func(s *config.Site) { s.CountryTags = []string{"AU"} },
 		"part":    func(s *config.Site) { s.PartAsEpisode = true },
-		"flags":   func(s *config.Site) { s.FlagLabels = "trusted" },
 		"daily":   func(s *config.Site) { s.DailyCategories = []string{"News"} },
 	}
 	for name, mod := range changes {
 		if h := testProfile(t, mod).Hash; h == base.Hash {
 			t.Errorf("changing %s did not change the hash", name)
+		}
+	}
+	for _, mode := range []string{"trusted", "swapped"} {
+		if h := testProfile(t, func(s *config.Site) { s.FlagLabels = mode }).Hash; h != base.Hash {
+			t.Errorf("flag label mode %q changed the profile hash", mode)
 		}
 	}
 	if _, err := ProfileFromConfig(config.Site{TitleStrip: []string{"("}}); err == nil {

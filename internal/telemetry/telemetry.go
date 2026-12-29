@@ -19,7 +19,6 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/rknightion/rss2torznab/internal/config"
 )
@@ -77,6 +76,3 @@ func Setup(ctx context.Context, c config.OTLP, version string) (func(context.Con
 
 // Meter returns the meter for a package.
 func Meter(pkg string) metric.Meter { return otel.Meter(scopePrefix + pkg) }
-
-// Tracer returns the tracer for a package.
-func Tracer(pkg string) trace.Tracer { return otel.Tracer(scopePrefix + pkg) }
