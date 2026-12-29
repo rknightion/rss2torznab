@@ -274,6 +274,30 @@ func TestDailySeriesYearMatchesCatalogue(t *testing.T) {
 	}
 }
 
+func TestRefreshRequiresFinalSonarrURL(t *testing.T) {
+	var received atomic.Bool
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		received.Store(true)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer target.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Api-Key") != testKey {
+			t.Error("expected the key at the configured server")
+		}
+		http.Redirect(w, r, target.URL, http.StatusFound)
+	}))
+	defer srv.Close()
+
+	err := New(openStore(t), srv.URL, testKey).Refresh(context.Background())
+	if received.Load() {
+		t.Error("expected requests only at the configured server")
+	}
+	if err == nil || !strings.Contains(err.Error(), "configure the final URL") {
+		t.Fatalf("expected final URL guidance, got %v", err)
+	}
+}
+
 func TestFailedRefreshKeepsOldCatalogue(t *testing.T) {
 	ctx := context.Background()
 	var mode atomic.Int32

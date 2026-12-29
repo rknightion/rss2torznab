@@ -18,6 +18,9 @@ type FeedConfig struct {
 	Jitter   time.Duration
 }
 
+// MaxFeedTTL limits the delay requested by a feed.
+const MaxFeedTTL = 24 * time.Hour
+
 // FeedMeta describes one fetched feed.
 type FeedMeta struct {
 	TTL    time.Duration // channel ttl, 0 if absent

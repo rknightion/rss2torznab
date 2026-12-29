@@ -217,6 +217,7 @@ func TestStartRule(t *testing.T) {
 		{"fresh store: now plus 6 minutes", store.FeedState{}, 0, 6 * time.Minute},
 		{"fresh store with a feed offset", store.FeedState{}, time.Hour, 66 * time.Minute},
 		{"persisted next_poll_at is later", store.FeedState{LastAttemptAt: t0.Add(-3 * time.Hour), NextPollAt: t0.Add(90 * time.Minute)}, 0, 90 * time.Minute},
+		{"persisted delay is at most one day", store.FeedState{NextPollAt: t0.Add(365 * 24 * time.Hour)}, 0, 24 * time.Hour},
 		{"last attempt plus 30 minutes is later", store.FeedState{LastAttemptAt: t0.Add(-5 * time.Minute), NextPollAt: t0.Add(-time.Hour)}, 0, 25 * time.Minute},
 		{"overdue after an outage: now plus 6 minutes", store.FeedState{LastAttemptAt: t0.Add(-3 * time.Hour), NextPollAt: t0.Add(-time.Hour)}, 0, 6 * time.Minute},
 	}
@@ -439,15 +440,27 @@ func TestJitterNeverGivesAGapUnderThirtyMinutes(t *testing.T) {
 }
 
 func TestChannelTTLRaisesTheInterval(t *testing.T) {
-	h := newHarness(t, nil, reply{body: strings.Replace(feedXML(1), "<ttl>120</ttl>", "<ttl>300</ttl>", 1), class: tracker.ClassOK})
-	stop, _ := h.run()
-	defer stop()
-	h.waitIdle()
-	h.clk.Advance(6 * time.Minute)
-	h.waitCalls(1)
-	h.waitIdle()
-	if got, want := h.state().NextPollAt, t0.Add(6*time.Minute+5*time.Hour); !got.Equal(want) {
-		t.Fatalf("NextPollAt = %s, want %s (ttl 5 h beats the 2 h interval)", got, want)
+	for _, c := range []struct {
+		minutes string
+		want    time.Duration
+	}{
+		{"300", 5 * time.Hour},
+		{"1441", 24 * time.Hour},
+		{"200000000", 24 * time.Hour},
+	} {
+		t.Run(c.minutes, func(t *testing.T) {
+			body := strings.Replace(feedXML(1), "<ttl>120</ttl>", "<ttl>"+c.minutes+"</ttl>", 1)
+			h := newHarness(t, nil, reply{body: body, class: tracker.ClassOK})
+			stop, _ := h.run()
+			defer stop()
+			h.waitIdle()
+			h.clk.Advance(6 * time.Minute)
+			h.waitCalls(1)
+			h.waitIdle()
+			if got, want := h.state().NextPollAt, t0.Add(6*time.Minute+c.want); !got.Equal(want) {
+				t.Fatalf("NextPollAt = %s, want %s", got, want)
+			}
+		})
 	}
 }
 
