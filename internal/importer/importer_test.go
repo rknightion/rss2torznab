@@ -184,6 +184,36 @@ func TestImportFieldsAreStored(t *testing.T) {
 	}
 }
 
+func TestImportInfoURL(t *testing.T) {
+	const canonical = "https://tracker.example.invalid/torrents/1"
+	const sameSite = canonical + "#details"
+	for _, tt := range []struct{ name, link, want string }{
+		{"other host", "https://other.example.invalid/torrents/1", canonical},
+		{"other scheme", "javascript:", canonical},
+		{"site link", sameSite, sameSite},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			st := openStore(t)
+			path := filepath.Join(t.TempDir(), "links.csv")
+			body := "torrent_id,title,published_at,type,size_bytes,info_url\n1,Evening Bulletin,2026-11-29T20:00:00Z,SD,1024," + tt.link + "\n"
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := New(st, keysFunc(t, nil), testCats).Import(ctx, path, Options{}); err != nil {
+				t.Fatal(err)
+			}
+			hit, err := st.Get(ctx, 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := hit.Release.InfoURL; got != tt.want {
+				t.Errorf("imported info link = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestStopAfterBatchTwoResumesAtBatchThree(t *testing.T) {
 	ctx := context.Background()
 	st := openStore(t)

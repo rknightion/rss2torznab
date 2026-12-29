@@ -113,6 +113,28 @@ func TestParseFeedFixture(t *testing.T) {
 	}
 }
 
+func TestParseFeedInfoURL(t *testing.T) {
+	const canonical = "https://tracker.example.invalid/torrents/900101"
+	const sameSite = "http://TRACKER.example.invalid/torrents/900101#details"
+	original := string(fixture(t))
+	for _, tt := range []struct{ name, link, want string }{
+		{"other host", "https://other.example.invalid/torrents/900101", canonical},
+		{"other scheme", "javascript:", canonical},
+		{"site link", sameSite, sameSite},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := strings.Replace(original, "<comments>"+canonical+"</comments>", "<comments>"+tt.link+"</comments>", 1)
+			_, items, err := newAdapter(t, "unknown").ParseFeed([]byte(body))
+			if err != nil || len(items) == 0 || items[0].TorrentID != 900101 {
+				t.Fatalf("could not read the first release: %v", err)
+			}
+			if got := items[0].InfoURL; got != tt.want {
+				t.Errorf("feed info link = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestFlagLabelModes(t *testing.T) {
 	type flags struct{ fl, du bool }
 	cases := []struct {

@@ -354,6 +354,39 @@ func TestReleasesListAndDetail(t *testing.T) {
 	}
 }
 
+func TestReleaseInfoURL(t *testing.T) {
+	const canonical = "https://tracker.example.invalid/torrents/1"
+	const sameSite = canonical + "#details"
+	e := setup(t)
+	searchtest.Seed(t, e.store, searchtest.Spec{ID: 1, Name: "alpha", Forms: model.FormStandard})
+	e.signIn(t)
+	ctx := context.Background()
+	hit, err := e.store.Get(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ name, link, want string }{
+		{"other host", "https://other.example.invalid/torrents/1", canonical},
+		{"other scheme", "javascript:", canonical},
+		{"site link", sameSite, sameSite},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			release := hit.Release
+			release.InfoURL = tt.link
+			if _, err := e.store.UpsertFeedItems(ctx, []model.Release{release}, func(model.Release) model.Keys { return hit.Keys }); err != nil {
+				t.Fatal(err)
+			}
+			var detail struct {
+				InfoURL string `json:"info_url"`
+			}
+			e.get(t, "/ui/api/releases/1", &detail)
+			if detail.InfoURL != tt.want {
+				t.Errorf("API info link = %q, want %q", detail.InfoURL, tt.want)
+			}
+		})
+	}
+}
+
 func TestReleaseParseReasonAndMetadata(t *testing.T) {
 	e := setup(t)
 	searchtest.Seed(t, e.store, searchtest.Spec{ID: 1, Name: "quartz", TMDB: 12345, Internal: new(true)})
