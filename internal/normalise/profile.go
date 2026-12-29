@@ -17,7 +17,6 @@ type Profile struct {
 	TitleStrip      []*regexp.Regexp
 	CountryTags     []string // upper case
 	PartAsEpisode   bool     // render "Part N" without a season as S01E{N}
-	FlagLabels      string   // "unknown", "trusted" or "swapped"
 	DailyCategories []string // site category names whose undated-by-episode releases are daily only
 	PackTypes       []string // site type names flagged pack in the configuration
 	Hash            string   // sha256 of the fields above, stored with the keys
@@ -28,7 +27,6 @@ func ProfileFromConfig(site config.Site) (Profile, error) {
 	p := Profile{
 		ReleaseGroup:    site.ReleaseGroup,
 		PartAsEpisode:   site.PartAsEpisode,
-		FlagLabels:      site.FlagLabels,
 		DailyCategories: append([]string(nil), site.DailyCategories...),
 	}
 	for i, expr := range site.TitleStrip {
@@ -66,7 +64,6 @@ func (p Profile) hash() string {
 		put(c)
 	}
 	put(strconv.FormatBool(p.PartAsEpisode))
-	put(p.FlagLabels)
 	put(strconv.Itoa(len(p.DailyCategories)))
 	for _, c := range p.DailyCategories {
 		put(strings.ToLower(c))
