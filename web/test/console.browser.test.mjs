@@ -10,6 +10,7 @@ const release = {
   size_bytes: 0, published_at: null, source: "Feed", tvdb_id: null, series: "",
   status: { status: "info", note: statusNote },
 }
+const detail = { release, forms: [], parsed: { ok: false, reason: "no-marker" } }
 
 async function consolePage(t, respond) {
   const server = await createServer({
@@ -48,7 +49,7 @@ function luminance(rgb) {
 }
 
 test("release status note has AA contrast in both themes", { timeout: 30_000 }, async (t) => {
-  const { page, go } = await consolePage(t, (route) => route.fulfill({ json: { release, forms: [] } }))
+  const { page, go } = await consolePage(t, (route) => route.fulfill({ json: detail }))
   await go("releases/1")
   const note = page.getByText(statusNote, { exact: true })
   const appearance = page.getByRole("combobox", { name: "Appearance" })
@@ -261,6 +262,31 @@ for (const view of ["releases", "search?t=tvsearch"]) {
     }
   })
 }
+
+test("a gone release download keeps focus without adding a Tab stop", { timeout: 30_000 }, async (t) => {
+  const retiredNote = "The release was removed."
+  let gone = false
+  const { page, go } = await consolePage(t, (route, url) => {
+    if (url.pathname.endsWith("/torrent")) {
+      gone = true
+      return route.fulfill({ status: 404, json: { error: "Gone" } })
+    }
+    return route.fulfill({ json: gone ? {
+      ...detail, gone_at: "2026-01-01T00:00:00Z", release: { ...release, status: { status: "retired", note: retiredNote } },
+    } : detail })
+  })
+  await go("releases/1")
+  const button = page.getByRole("button", { name: "Download torrent", exact: true })
+  await pressEnter(page, button)
+  await page.getByText(retiredNote, { exact: true }).waitFor()
+  assert.equal(await button.isDisabled(), true)
+  assert.equal(await button.evaluate((el) => el === document.activeElement), true, "the now-unavailable release download lost focus")
+
+  await page.keyboard.press("Shift+Tab")
+  await page.keyboard.press("Tab")
+  const firstFact = page.getByRole("button", { name: /^Copy Type:/ })
+  assert.equal(await firstFact.evaluate((el) => el === document.activeElement), true, "Tab did not skip the gone release download")
+})
 
 test("a gone row download keeps focus without adding a Tab stop", { timeout: 30_000 }, async (t) => {
   let gone = false
