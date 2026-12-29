@@ -3,6 +3,7 @@ package webui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -58,13 +59,14 @@ var now = searchtest.Base.Add(24 * time.Hour)
 
 type env struct {
 	*httptest.Server
-	store    *store.Store
-	gate     ratelimit.GateState
-	torrents []int64
-	cookie   *http.Cookie
+	store     *store.Store
+	catalogue *catalogue.Catalogue
+	gate      ratelimit.GateState
+	torrents  []int64
+	cookie    *http.Cookie
 }
 
-func setup(t *testing.T) *env {
+func setup(t *testing.T, umbrella ...int64) *env {
 	t.Helper()
 	cfg, err := config.Parse([]byte(yaml), func(string) (string, bool) { return "", false }, "test")
 	if err != nil {
@@ -76,10 +78,15 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	e := &env{store: searchtest.Open(t)}
-	srch := search.New(e.store, searchtest.Fold, searchtest.Renderer{}, nil, search.Options{TypeCategories: map[string]int{"HD1080p": 5040}})
+	var searchCatalogue search.Catalogue
+	if len(umbrella) > 0 {
+		e.catalogue = catalogue.New(e.store, cfg.Sonarr.URL, cfg.Sonarr.APIKey).WithUmbrella(umbrella)
+		searchCatalogue = searchtest.Live{M: e.catalogue.Matcher}
+	}
+	srch := search.New(e.store, searchtest.Fold, searchtest.Renderer{}, searchCatalogue, search.Options{TypeCategories: map[string]int{"HD1080p": 5040}})
 	s := New(Config{App: cfg, Profile: prof, Version: "test", Now: func() time.Time { return now },
 		Assets: fstest.MapFS{"index.html": {Data: []byte("<!doctype html>app")}, "theme.js": {Data: []byte("1")}, "assets/a.js": {Data: []byte("1")}},
-	}, Deps{Store: e.store, Search: srch, Gate: func() ratelimit.GateState { return e.gate },
+	}, Deps{Store: e.store, Catalogue: e.catalogue, Search: srch, Gate: func() ratelimit.GateState { return e.gate },
 		Torrent: func(w http.ResponseWriter, _ *http.Request, id int64) {
 			e.torrents = append(e.torrents, id)
 			_, _ = w.Write([]byte("d8:announce3:urle"))
@@ -351,6 +358,62 @@ func TestReleasesListAndDetail(t *testing.T) {
 		if res, body := e.do(t, "GET", path, ""); res.StatusCode != code {
 			t.Errorf("%s: %d %s, want %d", path, res.StatusCode, body, code)
 		}
+	}
+}
+
+func TestReleaseDetailUmbrellaNumbers(t *testing.T) {
+	const tvdbID = 42
+	e := setup(t, tvdbID)
+	ctx := context.Background()
+	series := []store.Series{{TVDBID: tvdbID, Title: "Field Notes", SeriesType: "standard"}}
+	episodes := []store.UmbrellaEpisode{
+		{TVDBID: tvdbID, Season: 1, Episode: 2, SceneSeason: 3, SceneEpisode: 4,
+			AirDate: model.Date{Year: 2026, Month: 11, Day: 29}, Title: "Glass Gardens"},
+		{TVDBID: tvdbID, Season: 5, Episode: 6,
+			AirDate: model.Date{Year: 2026, Month: 12, Day: 6}, Title: "Paper Forests"},
+	}
+	if _, err := e.store.ReplaceCatalogueUmbrellaAndTVDB(ctx, series, episodes, now, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.catalogue.Load(ctx); err != nil {
+		t.Fatal(err)
+	}
+	searchtest.Seed(t, e.store,
+		searchtest.Spec{ID: 1, Name: "glass gardens", Air: "2026-11-29", Forms: model.FormDaily},
+		searchtest.Spec{ID: 2, Name: "paper forests", Air: "2026-12-06", Forms: model.FormDaily},
+	)
+	e.signIn(t)
+
+	for _, tc := range []struct {
+		name            string
+		id              int64
+		season, episode int
+		title, guid     string
+	}{
+		{"scene numbers", 1, 3, 4, "Field.Notes.S03E04.1080p.HDTV.h264-GRP", "rss2torznab-1-umbrella-42-S01E02"},
+		{"TVDB fallback", 2, 5, 6, "Field.Notes.S05E06.1080p.HDTV.h264-GRP", "rss2torznab-2-umbrella-42-S05E06"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var detail struct {
+				Umbrella *struct {
+					Season  int `json:"season"`
+					Episode int `json:"episode"`
+				} `json:"umbrella"`
+			}
+			e.get(t, fmt.Sprintf("/ui/api/releases/%d", tc.id), &detail)
+			if detail.Umbrella == nil {
+				t.Fatal("release detail has no umbrella episode")
+			}
+			if got := detail.Umbrella; got.Season != tc.season || got.Episode != tc.episode {
+				t.Errorf("release detail umbrella numbers = S%02dE%02d, want S%02dE%02d", got.Season, got.Episode, tc.season, tc.episode)
+			}
+
+			var results struct{ Items []searchItem }
+			e.get(t, fmt.Sprintf("/ui/api/search?t=tvsearch&tvdbid=%d&season=%d&ep=%d", tvdbID, tc.season, tc.episode), &results)
+			if len(results.Items) != 1 || results.Items[0].ID != tc.id || results.Items[0].Title != tc.title || results.Items[0].GUID != tc.guid {
+				t.Errorf("search returned %+v, want release %d with title %q and GUID %q", results.Items, tc.id, tc.title, tc.guid)
+			}
+		})
 	}
 }
 
