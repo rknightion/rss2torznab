@@ -3,6 +3,7 @@ package adapter
 
 import (
 	"fmt"
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -112,12 +113,16 @@ func ParseSize(s string) (int64, error) {
 		return 0, fmt.Errorf("parse size %q: want a number and a unit", s)
 	}
 	n, err := strconv.ParseFloat(f[0], 64)
-	if err != nil || n < 0 {
+	if err != nil || n < 0 || math.IsNaN(n) || math.IsInf(n, 0) {
 		return 0, fmt.Errorf("parse size %q: bad number", s)
 	}
 	u, ok := sizeUnits[strings.ToLower(f[1])]
 	if !ok {
 		return 0, fmt.Errorf("parse size %q: unknown unit", s)
 	}
-	return int64(n*u + 0.5), nil
+	bytes := n*u + 0.5
+	if bytes >= 1<<63 {
+		return 0, fmt.Errorf("parse size %q: byte count overflows int64", s)
+	}
+	return int64(bytes), nil
 }

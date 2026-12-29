@@ -200,6 +200,9 @@ func TestParseFeedRejects(t *testing.T) {
 		{"rss without channel", "<rss version=\"2.0\"></rss>", false, 0},
 		{"valid empty channel", rss(), true, 0},
 		{"every item unparseable", rss(item("1", "no description shape")), false, 0},
+		{"NaN size", rss(item("1", "Soaps / SD / NaN GiB")), false, 0},
+		{"overflowing size", rss(item("1", "Soaps / SD / 8388608 TiB")), false, 0},
+		{"zero size", rss(item("1", "Soaps / SD / 0 B")), true, 1},
 		{"one bad item is skipped", rss(item("1", "no description shape"), item("2", "Soaps / HD720p / 1 GiB")), true, 1},
 		{"duplicate ids are kept once", rss(item("2", "Soaps / HD720p / 1 GiB"), item("2", "Soaps / HD720p / 1 GiB")), true, 1},
 		{"id from link when comments lack it", strings.Replace(rss(item("3", "Soaps / SD / 1 GiB")), "/torrents/3", "/elsewhere/3", 1), true, 1},
@@ -212,6 +215,42 @@ func TestParseFeedRejects(t *testing.T) {
 			}
 			if c.ok && len(items) != c.n {
 				t.Fatalf("got %d items, want %d (meta %+v)", len(items), c.n, meta)
+			}
+		})
+	}
+}
+
+func TestParseFeedTorrentIDRange(t *testing.T) {
+	const maxID = "9223372036854775807"
+	const overflowID = "9223372036854775808"
+	const feed = `<rss><channel><item><title>T</title>
+<comments>https://tracker.example.invalid/torrents/%s</comments>
+<link>https://tracker.example.invalid/torrent/download/%s.PLACEHOLDERKEY</link>
+<description>Soaps / SD / 1 GiB</description>
+<pubDate>Sun, 29 Nov 2026 11:30:00 +0000</pubDate></item></channel></rss>`
+	for _, c := range []struct {
+		name, commentsID, linkID string
+		wantID                   int64
+	}{
+		{"comments in range", maxID, "3", 1<<63 - 1},
+		{"link in range", "", maxID, 1<<63 - 1},
+		{"comments overflow", overflowID, "3", 0},
+		{"link overflow", "", overflowID, 0},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			body := fmt.Sprintf(feed, c.commentsID, c.linkID)
+			_, items, err := newAdapter(t, "unknown").ParseFeed([]byte(body))
+			if c.wantID == 0 {
+				if err == nil {
+					t.Fatal("overflowing torrent ID was accepted")
+				}
+				return
+			}
+			if err != nil || len(items) != 1 {
+				t.Fatalf("got %d items and err %v, want one item", len(items), err)
+			}
+			if got := items[0].TorrentID; got != c.wantID {
+				t.Errorf("torrent ID = %d, want %d", got, c.wantID)
 			}
 		})
 	}

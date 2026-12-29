@@ -139,15 +139,16 @@ func (a *Adapter) item(ri rawItem) (adapter.Item, bool) {
 	if len(ri.Title) > model.MaxTitleBytes {
 		return adapter.Item{}, false
 	}
-	id := int64(0)
-	cm := commentsID.FindStringSubmatch(ri.Comments)
-	if cm != nil {
-		id, _ = strconv.ParseInt(cm[1], 10, 64)
-	} else if m := linkID.FindStringSubmatch(ri.Link); m != nil {
-		id, _ = strconv.ParseInt(m[1], 10, 64)
+	m := commentsID.FindStringSubmatch(ri.Comments)
+	if m == nil {
+		m = linkID.FindStringSubmatch(ri.Link)
 	}
+	if m == nil {
+		return adapter.Item{}, false
+	}
+	id, err := strconv.ParseInt(m[1], 10, 64)
 	title := strings.TrimSpace(ri.Title)
-	if id <= 0 || title == "" {
+	if err != nil || id <= 0 || title == "" {
 		return adapter.Item{}, false
 	}
 	var pub time.Time
