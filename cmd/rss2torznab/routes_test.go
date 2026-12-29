@@ -11,7 +11,7 @@ import (
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-	"go.opentelemetry.io/otel/semconv/v1.43.0"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/rknightion/rss2torznab/internal/config"
@@ -44,7 +44,7 @@ func TestServerSpanPaths(t *testing.T) {
 		found := false
 		for _, span := range recorder.Ended() {
 			for _, attr := range span.Attributes() {
-				if matches := strings.Contains(attr.Value.Emit(), key); matches || attr.Key == semconv.URLQueryKey {
+				if matches := strings.Contains(attr.Value.String(), key); matches || attr.Key == semconv.URLQueryKey {
 					t.Errorf("%s: unexpected %s (fixture match: %t)", tc.path, attr.Key, matches)
 				}
 				if span.SpanKind() == trace.SpanKindServer && attr.Key == semconv.URLPathKey && attr.Value.AsString() == tc.path {
