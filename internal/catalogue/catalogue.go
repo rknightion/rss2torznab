@@ -286,7 +286,12 @@ type Catalogue struct {
 
 // New builds a Catalogue that reads {baseURL}/api/v3/series with the Sonarr API key.
 func New(st *store.Store, baseURL, apiKey string) *Catalogue {
-	c := &Catalogue{st: st, url: strings.TrimRight(baseURL, "/"), apiKey: apiKey, client: &http.Client{Timeout: requestTimeout, Transport: otelhttp.NewTransport(http.DefaultTransport)}, now: time.Now}
+	client := &http.Client{
+		Timeout:       requestTimeout,
+		Transport:     otelhttp.NewTransport(http.DefaultTransport),
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	c := &Catalogue{st: st, url: strings.TrimRight(baseURL, "/"), apiKey: apiKey, client: client, now: time.Now}
 	c.collector = telemetry.NewCollector(config.CatalogueCollectorName)
 	c.matcher.Store(NewMatcher(nil))
 	return c
@@ -366,7 +371,11 @@ func (c *Catalogue) getJSON(ctx context.Context, what, path string, out any) err
 		return fmt.Errorf("sonarr %s request: %w", what, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
+	switch resp.StatusCode {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect:
+		return fmt.Errorf("sonarr %s request: redirect (status %d), configure the final URL", what, resp.StatusCode)
+	case http.StatusOK:
+	default:
 		return fmt.Errorf("sonarr %s request: status %d", what, resp.StatusCode)
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(out); err != nil {
