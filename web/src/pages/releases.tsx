@@ -52,7 +52,7 @@ export function ReleasesPage({ params, totals, now }: { params: URLSearchParams;
           : "Nothing is stored yet."
         : plural(d.total, "release")
   return (
-    <Tabs value={state} onValueChange={(v) => set({ state: String(v) })} className="h-full gap-0">
+    <Tabs value={state} onValueChange={(v) => set({ state: String(v) })} className="gap-0 md:[@media(min-height:32rem)]:h-full">
       <span role="status" className="sr-only">
         {liveSummary}
       </span>

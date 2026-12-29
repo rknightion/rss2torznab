@@ -37,7 +37,7 @@ export function CataloguePage({ params, now }: { params: URLSearchParams; now: n
             : "The catalogue is empty."
         : plural(series.length, "series", "series")
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex flex-col md:[@media(min-height:32rem)]:h-full">
       <span role="status" className="sr-only">
         {liveSummary}
       </span>
