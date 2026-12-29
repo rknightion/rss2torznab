@@ -28,7 +28,11 @@ async function consolePage(t, respond) {
     const url = new URL(route.request().url())
     if (url.origin !== new URL(origin).origin) return route.abort()
     if (url.pathname === "/ui/api/session") return route.fulfill({ json: { signed_in: true } })
-    if (url.pathname === "/ui/api/status") return route.fulfill({ json: { totals: {}, catalogue: {}, feeds: [], alerts: [] } })
+    if (url.pathname === "/ui/api/status") return route.fulfill({ json: {
+      totals: { releases: 1, served: 1, matched: 0, raw: 0, hidden: 0, gone: 0, new_24h: 1 },
+      started_at: "2026-01-01T00:00:00Z", catalogue: { on: false }, feeds: [], alerts: [], gaps: 0,
+      gate: { status: { status: "ok", note: "" }, min_gap: "2s", failures: 0, last_request_at: null },
+    } })
     if (url.pathname.startsWith("/ui/api/")) return respond(route, url)
     return route.continue()
   })
@@ -63,6 +67,34 @@ test("release status note has AA contrast in both themes", { timeout: 30_000 }, 
     t.diagnostic(`${theme} contrast: ${contrast.toFixed(2)}:1`)
     assert.ok(contrast >= 4.5, `${theme} status note contrast must be at least 4.5:1`)
   }
+})
+
+test("forced colours keep outlines on links, copy buttons and tables", { timeout: 30_000 }, async (t) => {
+  const { page, go } = await consolePage(t, (route) => route.fulfill({ json: { items: [release], total: 1, page_size: 100 } }))
+  await page.setViewportSize({ width: 800, height: 900 })
+  await page.emulateMedia({ forcedColors: "active" })
+  const missing = []
+  const checkOutline = async (control, label) => {
+    await control.focus()
+    const visible = await control.evaluate((el) => {
+      const { outlineStyle, outlineWidth } = getComputedStyle(el)
+      return el.matches(":focus-visible") && outlineStyle !== "none" && parseFloat(outlineWidth) > 0
+    })
+    if (!visible) missing.push(label)
+  }
+
+  await go("")
+  const link = page.getByRole("link", { name: "All releases", exact: true })
+  await link.waitFor()
+  await page.keyboard.press("Tab")
+  await checkOutline(link, "All releases link")
+  await checkOutline(page.getByRole("button", { name: /^Copy Minimum gap:/ }), "copy button")
+
+  await go("releases")
+  const results = page.getByRole("region", { name: "Results" })
+  await checkOutline(results, "results scroll region")
+  await checkOutline(results.locator('[data-slot="table-container"][tabindex="0"]'), "overflowing table container")
+  assert.deepEqual(missing, [], "controls without a visible focus outline in forced colours")
 })
 
 test("Shift+Tab scrolls a row control clear of the sticky header", { timeout: 30_000 }, async (t) => {
