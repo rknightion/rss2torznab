@@ -198,6 +198,25 @@ func TestParseFeedRejects(t *testing.T) {
 	}
 }
 
+func TestParseFeedTitleLength(t *testing.T) {
+	item := func(id int, title string) string {
+		return fmt.Sprintf("<item><title>%s</title><comments>https://tracker.example.invalid/torrents/%d</comments>"+
+			"<description>Soaps / SD / 1 GiB</description><pubDate>Sun, 29 Nov 2026 11:30:00 +0000</pubDate></item>", title, id)
+	}
+	title := strings.Repeat("é", 512)
+	body := "<rss><channel>" + item(1, title) + item(2, title+"x") + "</channel></rss>"
+	meta, items, err := newAdapter(t, "unknown").ParseFeed([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.Items != 2 || len(items) != 1 {
+		t.Fatalf("feed reported %d items and returned %d, want 2 reported and 1 returned", meta.Items, len(items))
+	}
+	if items[0].TorrentID != 1 || items[0].RawTitle != title {
+		t.Fatal("the title at the length limit was not retained")
+	}
+}
+
 func TestParseFeedItemsCountsEveryElement(t *testing.T) {
 	body := "<rss><channel><item><title>x</title><description>bad</description></item><item><title>Y</title><link>https://h/torrent/download/5.K</link><description>Soaps / SD / 1 GiB</description><pubDate>Sun, 29 Nov 2026 11:30:00 +0000</pubDate></item></channel></rss>"
 	meta, items, err := newAdapter(t, "unknown").ParseFeed([]byte(body))

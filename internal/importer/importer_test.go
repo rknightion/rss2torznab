@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -112,6 +113,32 @@ func TestImportTwiceGivesAllDuplicates(t *testing.T) {
 				t.Fatalf("store holds %d releases, want 8", n)
 			}
 		})
+	}
+}
+
+func TestImportTitleLength(t *testing.T) {
+	ctx := context.Background()
+	st := openStore(t)
+	const row = `{"torrent_id":%d,"title":%q,"published_at":"2026-11-29T20:00:00Z","type":"SD","size_bytes":1024}` + "\n"
+	title := strings.Repeat("é", 512)
+	path := filepath.Join(t.TempDir(), "titles.jsonl")
+	body := fmt.Sprintf(row, 1, title) + fmt.Sprintf(row, 2, title+"x")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	res, err := New(st, keysFunc(t, nil), testCats).Import(ctx, path, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.New != 1 || res.Rejected != 1 {
+		t.Fatalf("import added %d and rejected %d, want 1 added and 1 rejected", res.New, res.Rejected)
+	}
+	hit, err := st.Get(ctx, 1)
+	if err != nil || hit.Release.RawTitle != title {
+		t.Fatalf("the title at the length limit was not retained: %v", err)
+	}
+	if rejects := readRejects(t, res.RejectsPath); len(rejects) != 1 || rejects[0].Line != 2 || rejects[0].Reason != "title: must be at most 1024 bytes" {
+		t.Errorf("rejects = %+v, want the title length reason for line 2", rejects)
 	}
 }
 
