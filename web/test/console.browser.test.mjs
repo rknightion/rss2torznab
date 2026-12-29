@@ -10,6 +10,7 @@ const release = {
   size_bytes: 0, published_at: null, source: "Feed", tvdb_id: null, series: "",
   status: { status: "info", note: statusNote },
 }
+const detail = { release, forms: [], parsed: { ok: false, reason: "no-marker" } }
 
 async function consolePage(t, respond) {
   const server = await createServer({
@@ -28,7 +29,11 @@ async function consolePage(t, respond) {
     const url = new URL(route.request().url())
     if (url.origin !== new URL(origin).origin) return route.abort()
     if (url.pathname === "/ui/api/session") return route.fulfill({ json: { signed_in: true } })
-    if (url.pathname === "/ui/api/status") return route.fulfill({ json: { totals: {}, catalogue: {}, feeds: [], alerts: [] } })
+    if (url.pathname === "/ui/api/status") return route.fulfill({ json: {
+      totals: { releases: 1, served: 1, matched: 0, raw: 0, hidden: 0, gone: 0, new_24h: 1 },
+      started_at: "2026-01-01T00:00:00Z", catalogue: { on: false }, feeds: [], alerts: [], gaps: 0,
+      gate: { status: { status: "ok", note: "" }, min_gap: "2s", failures: 0, last_request_at: null },
+    } })
     if (url.pathname.startsWith("/ui/api/")) return respond(route, url)
     return route.continue()
   })
@@ -44,7 +49,7 @@ function luminance(rgb) {
 }
 
 test("release status note has AA contrast in both themes", { timeout: 30_000 }, async (t) => {
-  const { page, go } = await consolePage(t, (route) => route.fulfill({ json: { release, forms: [] } }))
+  const { page, go } = await consolePage(t, (route) => route.fulfill({ json: detail }))
   await go("releases/1")
   const note = page.getByText(statusNote, { exact: true })
   const appearance = page.getByRole("combobox", { name: "Appearance" })
@@ -65,6 +70,34 @@ test("release status note has AA contrast in both themes", { timeout: 30_000 }, 
   }
 })
 
+test("forced colours keep outlines on links, copy buttons and tables", { timeout: 30_000 }, async (t) => {
+  const { page, go } = await consolePage(t, (route) => route.fulfill({ json: { items: [release], total: 1, page_size: 100 } }))
+  await page.setViewportSize({ width: 800, height: 900 })
+  await page.emulateMedia({ forcedColors: "active" })
+  const missing = []
+  const checkOutline = async (control, label) => {
+    await control.focus()
+    const visible = await control.evaluate((el) => {
+      const { outlineStyle, outlineWidth } = getComputedStyle(el)
+      return el.matches(":focus-visible") && outlineStyle !== "none" && parseFloat(outlineWidth) > 0
+    })
+    if (!visible) missing.push(label)
+  }
+
+  await go("")
+  const link = page.getByRole("link", { name: "All releases", exact: true })
+  await link.waitFor()
+  await page.keyboard.press("Tab")
+  await checkOutline(link, "All releases link")
+  await checkOutline(page.getByRole("button", { name: /^Copy Minimum gap:/ }), "copy button")
+
+  await go("releases")
+  const results = page.getByRole("region", { name: "Results" })
+  await checkOutline(results, "results scroll region")
+  await checkOutline(results.locator('[data-slot="table-container"][tabindex="0"]'), "overflowing table container")
+  assert.deepEqual(missing, [], "controls without a visible focus outline in forced colours")
+})
+
 test("Shift+Tab scrolls a row control clear of the sticky header", { timeout: 30_000 }, async (t) => {
   const items = Array.from({ length: 40 }, (_, i) => ({ ...release, id: i + 1, title: `Sample ${i + 1}` }))
   const { page, go } = await consolePage(t, (route) => route.fulfill({ json: { items, page_size: 100, total: items.length } }))
@@ -83,6 +116,29 @@ test("Shift+Tab scrolls a row control clear of the sticky header", { timeout: 30
   const viewport = await region.boundingBox()
   assert.ok(control.y >= header.y + header.height, "focused download is covered by the sticky header")
   assert.ok(control.y + control.height <= viewport.y + viewport.height, "focused download is cut off at the bottom")
+})
+
+test("results stay usable on short, narrow and text-zoomed pages", { timeout: 45_000 }, async (t) => {
+  const items = Array.from({ length: 8 }, (_, i) => ({ ...release, id: i + 1, title: `Sample ${i + 1}`, guid: `urn:sample:${i + 1}` }))
+  const series = Array.from({ length: 201 }, (_, i) => ({ tvdb_id: i + 1, title: `Series ${i + 1}`, type: "Standard", titles: 1, releases: 1 }))
+  const { page, go } = await consolePage(t, (route, url) => url.pathname.endsWith("/catalogue")
+    ? route.fulfill({ json: { on: true, series, refreshed_at: null } })
+    : route.fulfill({ json: { items, total: 16, page_size: 8, offset: 0 } }))
+
+  for (const [width, height, fontSize] of [[320, 256, ""], [640, 400, ""], [390, 844, ""], [1280, 800, "32px"]]) {
+    await page.setViewportSize({ width, height })
+    for (const view of ["releases", "search?t=tvsearch&q=Sample", "catalogue"]) {
+      await go(view)
+      await page.evaluate((size) => { document.documentElement.style.fontSize = size }, fontSize)
+      const results = page.getByRole("region", { name: "Results" })
+      const [pane, header, row] = await results.evaluate((el) => [
+        el.clientHeight, el.querySelector("thead").offsetHeight, el.querySelector("tbody tr").offsetHeight,
+      ])
+      assert.ok(row > 0 && pane >= header + row, `${view} at ${width}x${height} ${fontSize}: results must show a whole row`)
+      await results.getByRole("link", { name: view === "catalogue" ? "Series 200" : "Sample 8", exact: true }).scrollIntoViewIfNeeded()
+      await page.getByRole("navigation", { name: "Pages" }).getByRole("button", { name: "Next", exact: true }).scrollIntoViewIfNeeded()
+    }
+  }
 })
 
 async function pressEnter(page, control) {
@@ -206,6 +262,31 @@ for (const view of ["releases", "search?t=tvsearch"]) {
     }
   })
 }
+
+test("a gone release download keeps focus without adding a Tab stop", { timeout: 30_000 }, async (t) => {
+  const retiredNote = "The release was removed."
+  let gone = false
+  const { page, go } = await consolePage(t, (route, url) => {
+    if (url.pathname.endsWith("/torrent")) {
+      gone = true
+      return route.fulfill({ status: 404, json: { error: "Gone" } })
+    }
+    return route.fulfill({ json: gone ? {
+      ...detail, gone_at: "2026-01-01T00:00:00Z", release: { ...release, status: { status: "retired", note: retiredNote } },
+    } : detail })
+  })
+  await go("releases/1")
+  const button = page.getByRole("button", { name: "Download torrent", exact: true })
+  await pressEnter(page, button)
+  await page.getByText(retiredNote, { exact: true }).waitFor()
+  assert.equal(await button.isDisabled(), true)
+  assert.equal(await button.evaluate((el) => el === document.activeElement), true, "the now-unavailable release download lost focus")
+
+  await page.keyboard.press("Shift+Tab")
+  await page.keyboard.press("Tab")
+  const firstFact = page.getByRole("button", { name: /^Copy Type:/ })
+  assert.equal(await firstFact.evaluate((el) => el === document.activeElement), true, "Tab did not skip the gone release download")
+})
 
 test("a gone row download keeps focus without adding a Tab stop", { timeout: 30_000 }, async (t) => {
   let gone = false

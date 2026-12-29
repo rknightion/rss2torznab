@@ -89,6 +89,8 @@ function TorrentButton({ data, onSettled }: { data: ReleaseDetail; onSettled: ()
         onClick={() => download(id, data.release.title)}
         busy={busy}
         disabled={gone || busy}
+        focusableWhenDisabled={busy || gone}
+        tabIndex={gone ? -1 : undefined}
       >
         {busy ? null : <DownloadSimpleIcon data-icon="inline-start" />}
         {busy ? "Waiting for the site" : "Download torrent"}

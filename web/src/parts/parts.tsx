@@ -75,9 +75,9 @@ export interface Column {
 }
 
 /**
- * A dense table. With `fill` it is the scroll region itself and its header sticks; otherwise it
- * grows with its rows. The vendored container scrolls sideways, which would make it the header's
- * sticky ancestor, so it is told not to clip and the outer region scrolls instead.
+ * A dense table. With `fill` it can scroll within a bounded pane, but keeps space for rows when
+ * filters wrap and grows with its rows in an unbounded pane. The vendored container scrolls
+ * sideways, which would make it the header's sticky ancestor, so it is told not to clip.
  */
 export function DataTable({ columns, fill, minWidth, children }: { columns: Column[]; fill?: boolean; minWidth?: string; children: React.ReactNode }) {
   return (
@@ -88,7 +88,7 @@ export function DataTable({ columns, fill, minWidth, children }: { columns: Colu
       className={cn(
         "**:data-[slot=table-container]:overflow-visible",
         // Reserve the same space as the h-8 sticky header when scrolling a control into view.
-        fill ? "min-h-0 flex-1 overflow-auto scroll-pt-8 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset" : "overflow-x-auto"
+        fill ? "min-h-32 flex-1 overflow-auto scroll-pt-8 outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring" : "overflow-x-auto"
       )}
     >
       <Table className={cn("table-fixed", minWidth ?? "min-w-[860px]")}>
@@ -268,5 +268,5 @@ export function Section({ title, aside, children }: { title: string; aside?: Rea
 
 /** A plain accent text link. */
 export function TextLink(props: React.ComponentProps<"a">) {
-  return <a {...props} className="text-primary underline underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ring" />
+  return <a {...props} className="text-primary underline underline-offset-4 outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring" />
 }

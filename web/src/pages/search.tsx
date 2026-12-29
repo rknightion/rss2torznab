@@ -80,7 +80,7 @@ export function SearchPage({ params, now }: { params: URLSearchParams; now: numb
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="flex flex-col md:[@media(min-height:32rem)]:h-full">
       <span role="status" className="sr-only">
         {liveSummary}
       </span>
