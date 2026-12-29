@@ -8,6 +8,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/rknightion/rss2torznab/internal/adapter"
 	"github.com/rknightion/rss2torznab/internal/model"
 	"github.com/rknightion/rss2torznab/internal/search"
 )
@@ -80,8 +81,8 @@ func (s *Server) writeItem(b *strings.Builder, it search.Item) {
 	b.WriteString(`<guid isPermaLink="false">` + esc(it.GUID()) + "</guid>\n")
 	b.WriteString("<pubDate>" + r.PublishedAt.UTC().Format(time.RFC1123Z) + "</pubDate>\n")
 	b.WriteString("<link>" + enc + "</link>\n")
-	if r.InfoURL != "" {
-		b.WriteString("<comments>" + esc(r.InfoURL) + "</comments>\n")
+	if infoURL := adapter.ReleaseInfoURL(s.cfg.SiteBaseURL, r.InfoURL, r.TorrentID); infoURL != "" {
+		b.WriteString("<comments>" + esc(infoURL) + "</comments>\n")
 	}
 	b.WriteString("<size>" + size + "</size>\n")
 	if name := categoryNames[cat]; name != "" {

@@ -133,7 +133,7 @@ func newHarness(t *testing.T, withCatalogue bool, specs ...searchtest.Spec) *har
 	ft := &fakeFetch{resp: tracker.Response{Status: 200, Class: tracker.ClassOK, Body: valid}}
 	srv := torznab.New(torznab.Config{
 		APIKey: apiKey, PublicURL: "http://rss2torznab:8080/", Seeders: 5, Peers: 6, WaitMax: 70 * time.Second,
-		HasCatalogue: withCatalogue, Now: func() time.Time { return now },
+		SiteBaseURL: "https://tracker.example.invalid", HasCatalogue: withCatalogue, Now: func() time.Time { return now },
 	}, torznab.Deps{
 		Search:   search.New(st, searchtest.Fold, searchtest.Renderer{}, cat, search.Options{ExcludeTypes: []string{"Radio"}, TypeCategories: testTypes}),
 		Releases: st, Fetch: ft, Source: fakeSource{},

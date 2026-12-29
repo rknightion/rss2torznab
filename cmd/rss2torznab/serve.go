@@ -210,6 +210,7 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 	srv := torznab.New(torznab.Config{
 		APIKey:       cfg.APIKey,
 		PublicURL:    cfg.PublicURL,
+		SiteBaseURL:  cfg.Site.BaseURL,
 		Seeders:      *cfg.Torznab.Seeders,
 		Peers:        *cfg.Torznab.Peers,
 		WaitMax:      cfg.Download.WaitMax.D(),

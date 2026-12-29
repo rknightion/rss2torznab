@@ -55,6 +55,7 @@ type Result struct {
 type Importer struct {
 	st         *store.Store
 	keys       store.KeysFunc
+	baseURL    string
 	catByName  map[string]config.Category
 	catByLower map[string]config.Category
 	catByID    map[int]config.Category
@@ -62,11 +63,11 @@ type Importer struct {
 	afterBatch func(batch int) error // test hook, called after each batch is checkpointed
 }
 
-// New builds an Importer. cats are the site's categories, to map a category name or id.
-func New(st *store.Store, keys store.KeysFunc, cats []config.Category) *Importer {
-	im := &Importer{st: st, keys: keys, now: time.Now,
+// New builds an Importer with the site's base URL and category mappings.
+func New(st *store.Store, keys store.KeysFunc, site config.Site) *Importer {
+	im := &Importer{st: st, keys: keys, baseURL: site.BaseURL, now: time.Now,
 		catByName: map[string]config.Category{}, catByLower: map[string]config.Category{}, catByID: map[int]config.Category{}}
-	for _, c := range cats {
+	for _, c := range site.Categories {
 		im.catByName[c.Name] = c
 		im.catByLower[strings.ToLower(c.Name)] = c
 		im.catByID[c.ID] = c
@@ -347,7 +348,7 @@ func (im *Importer) release(f map[string]string, now time.Time) (model.Release, 
 		return r, rowErrf("size: size_bytes or size is required")
 	}
 	r = model.Release{TorrentID: id, RawTitle: title, Type: typ, SizeBytes: size, PublishedAt: pub,
-		InfoURL: strings.TrimSpace(f["info_url"]), Source: "import", FirstSeenAt: now, LastSeenAt: now, SeenCount: 1}
+		InfoURL: adapter.ReleaseInfoURL(im.baseURL, f["info_url"], id), Source: "import", FirstSeenAt: now, LastSeenAt: now, SeenCount: 1}
 	r.CategoryID, r.CategoryName = im.category(f["category"])
 	if u := strings.TrimSpace(f["uploader"]); u != "" {
 		r.Uploader = &u

@@ -173,10 +173,7 @@ func (a *Adapter) item(ri rawItem) (adapter.Item, bool) {
 	}
 	it := adapter.Item{
 		TorrentID: id, RawTitle: title, CategoryName: cat, Type: typ, SizeBytes: n, PublishedAt: pub,
-		InfoURL: a.base + "/torrents/" + strconv.FormatInt(id, 10),
-	}
-	if cm != nil {
-		it.InfoURL = strings.TrimSpace(ri.Comments)
+		InfoURL: adapter.ReleaseInfoURL(a.base, ri.Comments, id),
 	}
 	if name, found := strings.CutPrefix(strings.TrimSpace(ri.Author), "Uploaded By "); found {
 		name = strings.TrimSpace(name)

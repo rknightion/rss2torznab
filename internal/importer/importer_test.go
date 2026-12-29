@@ -19,7 +19,10 @@ import (
 	"github.com/rknightion/rss2torznab/internal/store"
 )
 
-var testCats = []config.Category{{ID: 30, Name: "Soaps"}, {ID: 44, Name: "Movies"}}
+var testSite = config.Site{
+	BaseURL:    "https://tracker.example.invalid",
+	Categories: []config.Category{{ID: 30, Name: "Soaps"}, {ID: 44, Name: "Movies"}},
+}
 
 func openStore(t *testing.T) *store.Store {
 	t.Helper()
@@ -93,7 +96,7 @@ func TestImportTwiceGivesAllDuplicates(t *testing.T) {
 			ctx := context.Background()
 			st := openStore(t)
 			path := copyTestdata(t, name)
-			im := New(st, keysFunc(t, nil), testCats)
+			im := New(st, keysFunc(t, nil), testSite)
 
 			first, err := im.Import(ctx, path, Options{})
 			if err != nil {
@@ -126,7 +129,7 @@ func TestImportTitleLength(t *testing.T) {
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res, err := New(st, keysFunc(t, nil), testCats).Import(ctx, path, Options{})
+	res, err := New(st, keysFunc(t, nil), testSite).Import(ctx, path, Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +148,7 @@ func TestImportTitleLength(t *testing.T) {
 func TestImportFieldsAreStored(t *testing.T) {
 	ctx := context.Background()
 	st := openStore(t)
-	im := New(st, keysFunc(t, nil), testCats)
+	im := New(st, keysFunc(t, nil), testSite)
 	if _, err := im.Import(ctx, copyTestdata(t, "sample.jsonl"), Options{}); err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +203,7 @@ func TestImportInfoURL(t *testing.T) {
 			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := New(st, keysFunc(t, nil), testCats).Import(ctx, path, Options{}); err != nil {
+			if _, err := New(st, keysFunc(t, nil), testSite).Import(ctx, path, Options{}); err != nil {
 				t.Fatal(err)
 			}
 			hit, err := st.Get(ctx, 1)
@@ -219,7 +222,7 @@ func TestStopAfterBatchTwoResumesAtBatchThree(t *testing.T) {
 	st := openStore(t)
 	path := copyTestdata(t, "sample.jsonl")
 	var calls int
-	im := New(st, keysFunc(t, &calls), testCats)
+	im := New(st, keysFunc(t, &calls), testSite)
 	stop := errors.New("stop")
 	im.afterBatch = func(batch int) error {
 		if batch == 2 {
@@ -264,7 +267,7 @@ func TestResumeDropsRejectsPastTheCommittedCheckpoint(t *testing.T) {
 	ctx := context.Background()
 	st := openStore(t)
 	path := copyTestdata(t, "sample.jsonl")
-	im := New(st, keysFunc(t, nil), testCats)
+	im := New(st, keysFunc(t, nil), testSite)
 	stop := errors.New("stop")
 	im.afterBatch = func(batch int) error {
 		if batch == 2 {
@@ -298,7 +301,7 @@ func TestBadRowsAreRejectedWithTheirLine(t *testing.T) {
 	for name, lines := range map[string][2]int{"sample.jsonl": {4, 7}, "sample.csv": {5, 8}} {
 		t.Run(name, func(t *testing.T) {
 			path := copyTestdata(t, name)
-			res, err := New(openStore(t), keysFunc(t, nil), testCats).Import(ctx, path, Options{})
+			res, err := New(openStore(t), keysFunc(t, nil), testSite).Import(ctx, path, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -319,7 +322,7 @@ func TestBadRowsAreRejectedWithTheirLine(t *testing.T) {
 func TestRejectsFileRestartsWhenRunStartsAtLineZero(t *testing.T) {
 	ctx := context.Background()
 	path := copyTestdata(t, "sample.jsonl")
-	im := New(openStore(t), keysFunc(t, nil), testCats)
+	im := New(openStore(t), keysFunc(t, nil), testSite)
 	for range 2 {
 		if _, err := im.Import(ctx, path, Options{}); err != nil {
 			t.Fatal(err)
@@ -339,7 +342,7 @@ func TestImportedRowNeverOverwritesFeedRow(t *testing.T) {
 	if _, err := st.UpsertFeedItems(ctx, []model.Release{feed}, keysFunc(t, nil)); err != nil {
 		t.Fatal(err)
 	}
-	res, err := New(st, keysFunc(t, nil), testCats).Import(ctx, copyTestdata(t, "sample.jsonl"), Options{})
+	res, err := New(st, keysFunc(t, nil), testSite).Import(ctx, copyTestdata(t, "sample.jsonl"), Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +411,7 @@ func TestRowValidation(t *testing.T) {
 			if err := os.WriteFile(path, []byte(tt.line+"\n"), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			res, err := New(openStore(t), keysFunc(t, nil), testCats).Import(ctx, path, Options{})
+			res, err := New(openStore(t), keysFunc(t, nil), testSite).Import(ctx, path, Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -437,7 +440,7 @@ func TestFormatSelection(t *testing.T) {
 	if err := os.WriteFile(noExt, body, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	im := New(openStore(t), keysFunc(t, nil), testCats)
+	im := New(openStore(t), keysFunc(t, nil), testSite)
 	if _, err := im.Import(ctx, noExt, Options{}); err == nil {
 		t.Error("a file with no known extension and no --format was accepted")
 	}
@@ -454,7 +457,7 @@ func TestCSVNeedsItsRequiredColumns(t *testing.T) {
 	if err := os.WriteFile(path, []byte("torrent_id,title\n1,x\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := New(openStore(t), keysFunc(t, nil), testCats).Import(context.Background(), path, Options{}); err == nil || !strings.Contains(err.Error(), "published_at") {
+	if _, err := New(openStore(t), keysFunc(t, nil), testSite).Import(context.Background(), path, Options{}); err == nil || !strings.Contains(err.Error(), "published_at") {
 		t.Errorf("err = %v, want the missing column named", err)
 	}
 }
@@ -528,7 +531,7 @@ func TestTMDBImportOnlyStoresTVAndResolvesAgainstStoredCatalogue(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	im := New(st, keysFunc(t, nil), testCats)
+	im := New(st, keysFunc(t, nil), testSite)
 	res, err := im.Import(ctx, path, Options{})
 	if err != nil {
 		t.Fatal(err)
@@ -597,7 +600,7 @@ func TestDuplicateTorrentIDInSameBatchKeepsFirstKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := New(st, keysFunc(t, nil), testCats).Import(ctx, path, Options{BatchSize: 10})
+	res, err := New(st, keysFunc(t, nil), testSite).Import(ctx, path, Options{BatchSize: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,7 +680,7 @@ func TestInternalFlagImportCSVAndJSONL(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		im := New(st, keysFunc(t, nil), testCats)
+		im := New(st, keysFunc(t, nil), testSite)
 		res, err := im.Import(ctx, path, Options{})
 		if err != nil {
 			t.Fatal(err)
@@ -734,7 +737,7 @@ func TestInternalFlagImportCSVAndJSONL(t *testing.T) {
 		if err := os.WriteFile(path, []byte(jsonlData), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		im := New(st, keysFunc(t, nil), testCats)
+		im := New(st, keysFunc(t, nil), testSite)
 		res, err := im.Import(ctx, path, Options{})
 		if err != nil {
 			t.Fatal(err)
