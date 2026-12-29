@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 10
+const Version = 11
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search), Reason (why it could not be placed) and the profile
@@ -134,7 +134,7 @@ func findMarker(s string) marker {
 	explicit := false
 	if m := reEp.FindStringSubmatchIndex(s); m != nil {
 		ep := marker{kind: kindEp, pos: m[0], end: m[1]}
-		if i := episodeMetadata(s[m[5]:], m[1]-m[5]); i >= 0 {
+		if i := episodeMetadata(s[m[5]:], m[1]-m[5], s[m[4]:m[5]]); i >= 0 {
 			ep.end, ep.hyphenMeta = m[5]+i, true
 			ep.sub = reEp.FindStringSubmatch(s[ep.pos:ep.end])
 		} else {
@@ -185,17 +185,24 @@ func submatches(s string, idx []int) []string {
 	return out
 }
 
+func validEpisodeRange(from, to int) bool { return to >= from && to-from <= 99 }
+
 // episodeMetadata finds a date or year that the episode expression started to consume as a
 // bare range end. s starts after the first episode number; rangeEnd is the end of the match in s.
-func episodeMetadata(s string, rangeEnd int) int {
+// A bare year loses to a valid range end, but a complete calendar date is still metadata.
+func episodeMetadata(s string, rangeEnd int, firstEpisode string) int {
 	if !strings.Contains(s[:rangeEnd], "-") {
 		return -1
 	}
+	from, _ := strconv.Atoi(firstEpisode)
 	end := rangeEnd
 	for _, y := range reYear.FindAllStringIndex(s[:rangeEnd], -1) {
 		if y[0] > 0 && s[y[0]-1] == '-' {
-			end = y[0] - 1
-			break
+			to, _ := strconv.Atoi(s[y[0]:y[1]])
+			if !validEpisodeRange(from, to) {
+				end = y[0] - 1
+				break
+			}
 		}
 	}
 	for _, d := range findDates(s) {
@@ -446,7 +453,7 @@ func Parse(r model.Release, p Profile) Parsed {
 		if m.sub[3] != "" {
 			to, _ = strconv.Atoi(m.sub[3])
 		}
-		if to < from || to-from > 99 {
+		if !validEpisodeRange(from, to) {
 			to = from
 		}
 		out.Season, out.EpisodeFrom, out.EpisodeTo = intPtr(season), intPtr(from), intPtr(to)
