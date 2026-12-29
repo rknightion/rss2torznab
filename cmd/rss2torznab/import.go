@@ -74,7 +74,7 @@ func importMain(ctx context.Context, args []string, out, errw io.Writer) int {
 	}
 	defer func() { _ = st.Close() }()
 	keys := func(r model.Release) model.Keys { return normalise.Parse(r, prof).Keys() }
-	im := importer.New(st, keys, cfg.Site.Categories)
+	im := importer.New(st, keys, cfg.Site)
 	res, err := im.Import(ctx, file, importer.Options{Format: *format, BatchSize: *batch})
 	if err != nil {
 		fmt.Fprintf(errw, "rss2torznab: import: %v\n", err)

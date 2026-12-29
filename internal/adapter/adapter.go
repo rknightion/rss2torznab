@@ -3,6 +3,7 @@ package adapter
 
 import (
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -73,6 +74,29 @@ func ToRelease(it Item, feed string, cats map[string]int, now time.Time) model.R
 		r.CategoryID = &id
 	}
 	return r
+}
+
+// ReleaseInfoURL keeps a site's HTTP(S) info link or builds the canonical torrent URL.
+// Without an HTTP(S) site base there is no link to return.
+func ReleaseInfoURL(baseURL, link string, id int64) string {
+	base, err := url.Parse(baseURL)
+	if err != nil || base.Hostname() == "" || (base.Scheme != "http" && base.Scheme != "https") {
+		return ""
+	}
+	foldHost := func(host string) string {
+		return strings.Map(func(r rune) rune {
+			if 'A' <= r && r <= 'Z' {
+				return r + ('a' - 'A')
+			}
+			return r
+		}, host)
+	}
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err == nil && u.User == nil && (u.Scheme == "http" || u.Scheme == "https") && foldHost(u.Host) == foldHost(base.Host) {
+		return u.String()
+	}
+	canonical := url.URL{Scheme: base.Scheme, Host: base.Host, Path: base.Path, RawPath: base.RawPath}
+	return canonical.JoinPath("torrents", url.PathEscape(strconv.FormatInt(id, 10))).String()
 }
 
 var sizeUnits = map[string]float64{

@@ -39,6 +39,9 @@ const (
 	TVDBSourceImport    = "import"
 )
 
+// MaxTitleBytes is the maximum raw release title size, in UTF-8 bytes.
+const MaxTitleBytes = 1024
+
 // Release is one torrent as the cache knows it. It never holds a key, token or passkey.
 type Release struct {
 	TorrentID    int64

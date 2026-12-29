@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 11
+const Version = 12
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search), Reason (why it could not be placed) and the profile
@@ -48,6 +48,7 @@ type Parsed struct {
 
 // Unplaced reason codes set on Parsed.Reason when OK is false.
 const (
+	ReasonTitleTooLong        = "title-too-long"
 	ReasonPackPhrase          = "pack-phrase"
 	ReasonNoMarker            = "no-marker"
 	ReasonEmptyName           = "empty-name"
@@ -408,6 +409,10 @@ func namesEpisode(s string) bool {
 func Parse(r model.Release, p Profile) Parsed {
 	base := Parsed{Raw: r.RawTitle, Group: p.ReleaseGroup, ProfileHash: p.Hash}
 	s := r.RawTitle
+	if len(s) > model.MaxTitleBytes {
+		base.Name, base.Reason = s, ReasonTitleTooLong
+		return base
+	}
 	for _, re := range p.TitleStrip {
 		if re != nil {
 			s = re.ReplaceAllString(s, "")

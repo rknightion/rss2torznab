@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rknightion/rss2torznab/internal/adapter"
 	"github.com/rknightion/rss2torznab/internal/normalise"
 	"github.com/rknightion/rss2torznab/internal/search"
 	"github.com/rknightion/rss2torznab/internal/store"
@@ -247,14 +248,6 @@ func pathID(r *http.Request) (int64, bool) {
 	return id, err == nil && id > 0
 }
 
-// webURL returns s when a browser may safely open it.
-func webURL(s string) string {
-	if u, err := url.Parse(s); err == nil && u.Host != "" && (u.Scheme == "https" || u.Scheme == "http") {
-		return s
-	}
-	return ""
-}
-
 type umbrellaView struct {
 	Series  string `json:"series"`
 	TVDBID  int64  `json:"tvdb_id"`
@@ -295,7 +288,8 @@ func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request) {
 			"episode_from": p.EpisodeFrom, "episode_to": p.EpisodeTo, "air_date": airDate, "year": p.Year, "is_pack": p.IsPack,
 			"resolution": p.Resolution, "source": p.Source, "codec": p.Codec, "group": p.Group, "defaulted": defaulted,
 		},
-		"category_id": rel.CategoryID, "uploader": rel.Uploader, "info_url": webURL(rel.InfoURL),
+		"category_id": rel.CategoryID, "uploader": rel.Uploader,
+		"info_url":  adapter.ReleaseInfoURL(s.cfg.App.Site.BaseURL, rel.InfoURL, rel.TorrentID),
 		"freeleech": rel.Freeleech, "double_upload": rel.DoubleUpload, "internal": rel.Internal,
 		"infohash": rel.Infohash, "tvdb_source": rel.TVDBSource, "tmdb_id": rel.TMDBID,
 		"first_seen_at": when(rel.FirstSeenAt), "last_seen_at": when(rel.LastSeenAt), "seen_count": rel.SeenCount,

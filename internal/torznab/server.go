@@ -63,6 +63,7 @@ type Renamer interface {
 type Config struct {
 	APIKey        string
 	PublicURL     string
+	SiteBaseURL   string
 	Seeders       int // default seeders and peers for feed items
 	Peers         int
 	WaitMax       time.Duration // download.wait_max; default 70s
