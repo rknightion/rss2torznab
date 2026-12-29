@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 9
+const Version = 10
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search), Reason (why it could not be placed) and the profile
@@ -264,10 +264,15 @@ func splitDatedNameYear(s string) (year, subtitle, tail string) {
 	if i := strings.LastIndexAny(after[:end], "()"); i >= 0 && after[i] == '(' {
 		end = i
 	}
-	if i := strings.IndexByte(after[:end], '['); i >= 0 {
+	if i := strings.LastIndexAny(after[:end], "[]"); i >= 0 && after[i] == '[' {
 		end = i
 	}
-	return s[y[2]:y[3]], after[:end], after[end:]
+	subtitle, tail = after[:end], after[end:]
+	if tags := reBracket.FindAllString(subtitle, -1); len(tags) > 0 {
+		subtitle = reSpaces.ReplaceAllString(reBracket.ReplaceAllString(subtitle, " "), " ")
+		tail = strings.Join(tags, " ") + " " + tail
+	}
+	return s[y[2]:y[3]], subtitle, tail
 }
 
 // stripNotes removes "*...*" notes and reports whether one of them said REPACK.
