@@ -113,6 +113,28 @@ func TestParseFeedFixture(t *testing.T) {
 	}
 }
 
+func TestParseFeedInfoURL(t *testing.T) {
+	const canonical = "https://tracker.example.invalid/torrents/900101"
+	const sameSite = "http://TRACKER.example.invalid/torrents/900101#details"
+	original := string(fixture(t))
+	for _, tt := range []struct{ name, link, want string }{
+		{"other host", "https://other.example.invalid/torrents/900101", canonical},
+		{"other scheme", "javascript:", canonical},
+		{"site link", sameSite, sameSite},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := strings.Replace(original, "<comments>"+canonical+"</comments>", "<comments>"+tt.link+"</comments>", 1)
+			_, items, err := newAdapter(t, "unknown").ParseFeed([]byte(body))
+			if err != nil || len(items) == 0 || items[0].TorrentID != 900101 {
+				t.Fatalf("could not read the first release: %v", err)
+			}
+			if got := items[0].InfoURL; got != tt.want {
+				t.Errorf("feed info link = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestFlagLabelModes(t *testing.T) {
 	type flags struct{ fl, du bool }
 	cases := []struct {
@@ -195,6 +217,25 @@ func TestParseFeedRejects(t *testing.T) {
 				t.Fatalf("got %d items, want %d (meta %+v)", len(items), c.n, meta)
 			}
 		})
+	}
+}
+
+func TestParseFeedTitleLength(t *testing.T) {
+	item := func(id int, title string) string {
+		return fmt.Sprintf("<item><title>%s</title><comments>https://tracker.example.invalid/torrents/%d</comments>"+
+			"<description>Soaps / SD / 1 GiB</description><pubDate>Sun, 29 Nov 2026 11:30:00 +0000</pubDate></item>", title, id)
+	}
+	title := strings.Repeat("é", 512)
+	body := "<rss><channel>" + item(1, title) + item(2, title+"x") + "</channel></rss>"
+	meta, items, err := newAdapter(t, "unknown").ParseFeed([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.Items != 2 || len(items) != 1 {
+		t.Fatalf("feed reported %d items and returned %d, want 2 reported and 1 returned", meta.Items, len(items))
+	}
+	if items[0].TorrentID != 1 || items[0].RawTitle != title {
+		t.Fatal("the title at the length limit was not retained")
 	}
 }
 

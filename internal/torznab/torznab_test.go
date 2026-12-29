@@ -133,7 +133,7 @@ func newHarness(t *testing.T, withCatalogue bool, specs ...searchtest.Spec) *har
 	ft := &fakeFetch{resp: tracker.Response{Status: 200, Class: tracker.ClassOK, Body: valid}}
 	srv := torznab.New(torznab.Config{
 		APIKey: apiKey, PublicURL: "http://rss2torznab:8080/", Seeders: 5, Peers: 6, WaitMax: 70 * time.Second,
-		HasCatalogue: withCatalogue, Now: func() time.Time { return now },
+		SiteBaseURL: "https://tracker.example.invalid", HasCatalogue: withCatalogue, Now: func() time.Time { return now },
 	}, torznab.Deps{
 		Search:   search.New(st, searchtest.Fold, searchtest.Renderer{}, cat, search.Options{ExcludeTypes: []string{"Radio"}, TypeCategories: testTypes}),
 		Releases: st, Fetch: ft, Source: fakeSource{},
@@ -433,6 +433,37 @@ func TestTwinsHaveDistinctGuidsAndEnclosures(t *testing.T) {
 	}
 	if a.Comments != "https://tracker.example.invalid/torrents/2" {
 		t.Fatalf("comments %q", a.Comments)
+	}
+}
+
+func TestSearchCommentsURL(t *testing.T) {
+	const canonical = "https://tracker.example.invalid/torrents/1"
+	const sameSite = canonical + "?view=full&tab=files"
+	h := newHarness(t, false, searchtest.Spec{ID: 1, Name: "alpha show", Season: I(1), Ep: I(2), Forms: std})
+	ctx := context.Background()
+	hit, err := h.st.Get(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ name, link, want string }{
+		{"other host", "https://other.example.invalid/torrents/1", canonical},
+		{"other scheme", "javascript:", canonical},
+		{"site link", sameSite, sameSite},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			release := hit.Release
+			release.InfoURL = tt.link
+			if _, err := h.st.UpsertFeedItems(ctx, []model.Release{release}, func(model.Release) model.Keys { return hit.Keys }); err != nil {
+				t.Fatal(err)
+			}
+			items := results(t, h.get(api("t=search"))).Channel.Items
+			if len(items) != 1 {
+				t.Fatalf("search returned %d items, want 1", len(items))
+			}
+			if got := items[0].Comments; got != tt.want {
+				t.Errorf("XML comments link = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 

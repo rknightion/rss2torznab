@@ -2,6 +2,14 @@ package adapter
 
 import "testing"
 
+func TestReleaseInfoURLBasePath(t *testing.T) {
+	const base = "https://tracker.example.invalid/community/?view=list#feed"
+	const want = "https://tracker.example.invalid/community/torrents/9"
+	if got := ReleaseInfoURL(base, "", 9); got != want {
+		t.Errorf("canonical info link = %q, want %q", got, want)
+	}
+}
+
 func TestParseSize(t *testing.T) {
 	cases := []struct {
 		in   string

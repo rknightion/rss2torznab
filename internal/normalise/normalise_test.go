@@ -359,6 +359,23 @@ func TestPackTypeComesFromConfig(t *testing.T) {
 	}
 }
 
+func TestParseTitleLength(t *testing.T) {
+	p := testProfile(t, nil)
+	const episode = " S01E02 [1080p]"
+	title := strings.Repeat("x", 1024-len(episode)) + episode
+	if got := Parse(model.Release{RawTitle: title, Type: "HD1080p"}, p); !got.OK {
+		t.Fatalf("title at the length limit: OK=%v Reason=%q, want a placed title", got.OK, got.Reason)
+	}
+	title = "x" + title
+	got := Parse(model.Release{RawTitle: title, Type: "HD1080p"}, p)
+	if got.OK || got.Reason != "title-too-long" {
+		t.Fatalf("over-limit title: OK=%v Reason=%q, want title-too-long", got.OK, got.Reason)
+	}
+	if got.Raw != title || got.Name != title || got.Forms != 0 || got.ProfileHash != p.Hash {
+		t.Error("over-limit title should retain its raw fallback and profile but have no forms")
+	}
+}
+
 func TestUnplacedReasons(t *testing.T) {
 	p := testProfile(t, nil)
 	tests := []struct {
