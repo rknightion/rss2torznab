@@ -317,21 +317,23 @@ func (m *Matcher) matchStrand(h store.Hit, id int64, rest string) (store.Umbrell
 	return pick(days)
 }
 
-// MatchUmbrella finds the umbrella episodes a stored release is. A release named after an umbrella
-// series is matched to that series alone (see matchStrand); any other is matched by its name and
-// date (from one day before to two days after the episode's air date, with at least two
-// significant words and at least two thirds of them in the episode's full title; most matched
-// words wins and a tie is no match). Two strands can list the same programme, so each series with
-// the best match gives one episode. A release that carries another series' TVDB id, or that is an
-// exact catalogue match for a series that is not an umbrella series, is never an umbrella episode.
+// MatchUmbrella finds the umbrella episodes a stored release is. A carried TVDB id takes precedence
+// over the title: only that series' episodes can match, and a non-umbrella id rules out a match.
+// Without an id, an exact catalogue match for a non-umbrella series rules out an umbrella match.
+// A release named after its own umbrella series uses the strand rules (see matchStrand). Other
+// releases match by name and date: from one day before to two days after the episode's air date,
+// with at least two significant words and at least two thirds of them in the episode's full title.
+// The episode with the most matched words wins; a tie within a series gives no match. Two strands
+// can list the same programme, so each series with the best match gives one episode.
 func (m *Matcher) MatchUmbrella(h store.Hit) []store.UmbrellaEpisode {
 	if m == nil || len(m.umbByDay) == 0 {
 		return nil
 	}
-	if id := h.Release.TVDBID; id != nil && !m.umbrella[*id] {
-		return nil
-	}
-	if se, ok := m.Match(h.Keys); ok && !m.umbrella[se.TVDBID] {
+	if id := h.Release.TVDBID; id != nil {
+		if !m.umbrella[*id] {
+			return nil
+		}
+	} else if se, ok := m.Match(h.Keys); ok && !m.umbrella[se.TVDBID] {
 		return nil
 	}
 	if id, rest, ok := m.strand(h.Keys); ok && (h.Release.TVDBID == nil || *h.Release.TVDBID == id) {
