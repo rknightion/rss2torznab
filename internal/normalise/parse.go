@@ -14,7 +14,7 @@ import (
 
 // Version identifies the rules. Raise it when a change alters any Parse or Render result: stored
 // keys with an older version are re-derived in the background.
-const Version = 6
+const Version = 7
 
 // Parsed is a release title taken apart. When OK is false the title could not be placed: only Raw,
 // Name (the cleaned raw text, for search), Reason (why it could not be placed) and the profile
@@ -114,9 +114,10 @@ const (
 )
 
 type marker struct {
-	kind     markerKind
-	pos, end int
-	sub      []string // submatches of the marker, for kindEp and kindSeriesN
+	kind       markerKind
+	pos, end   int
+	sub        []string // submatches of the marker, for kindEp and kindSeriesN
+	hyphenMeta bool     // an attached date or year starts at end
 }
 
 // findMarker returns the place where the series name ends. An explicit episode marker (SxxEyy or
@@ -132,21 +133,28 @@ func findMarker(s string) marker {
 	}
 	explicit := false
 	if m := reEp.FindStringSubmatchIndex(s); m != nil {
-		consider(marker{kindEp, m[0], m[1], submatches(s, m)})
+		ep := marker{kind: kindEp, pos: m[0], end: m[1]}
+		if i := episodeMetadata(s[m[5]:], m[1]-m[5]); i >= 0 {
+			ep.end, ep.hyphenMeta = m[5]+i, true
+			ep.sub = reEp.FindStringSubmatch(s[ep.pos:ep.end])
+		} else {
+			ep.sub = submatches(s, m)
+		}
+		consider(ep)
 		explicit = true
 	}
 	if m := reNxM.FindStringSubmatchIndex(s); m != nil {
-		consider(marker{kindEp, m[0], m[1], append(submatches(s, m), "")})
+		consider(marker{kind: kindEp, pos: m[0], end: m[1], sub: append(submatches(s, m), "")})
 		explicit = true
 	}
 	if !explicit {
 		hasSeason := false
 		if m := reSeriesN.FindStringSubmatchIndex(s); m != nil {
-			consider(marker{kindSeriesN, m[0], m[1], submatches(s, m)})
+			consider(marker{kind: kindSeriesN, pos: m[0], end: m[1], sub: submatches(s, m)})
 			hasSeason = true
 		}
 		if m := reSOnly.FindStringSubmatchIndex(s); m != nil {
-			consider(marker{kindSeasonOnly, m[0], m[1], submatches(s, m)})
+			consider(marker{kind: kindSeasonOnly, pos: m[0], end: m[1], sub: submatches(s, m)})
 			hasSeason = true
 		}
 		if !hasSeason {
@@ -175,6 +183,33 @@ func submatches(s string, idx []int) []string {
 		}
 	}
 	return out
+}
+
+// episodeMetadata finds a date or year that the episode expression started to consume as a
+// bare range end. s starts after the first episode number; rangeEnd is the end of the match in s.
+func episodeMetadata(s string, rangeEnd int) int {
+	if !strings.Contains(s[:rangeEnd], "-") {
+		return -1
+	}
+	end := rangeEnd
+	for _, y := range reYear.FindAllStringIndex(s[:rangeEnd], -1) {
+		if y[0] > 0 && s[y[0]-1] == '-' {
+			end = y[0] - 1
+			break
+		}
+	}
+	for _, d := range findDates(s) {
+		if d.pos > end {
+			break
+		}
+		if d.pos > 0 && s[d.pos-1] == '-' {
+			return d.pos - 1
+		}
+	}
+	if end < rangeEnd {
+		return end
+	}
+	return -1
 }
 
 // findParenMarker returns the offset of the first "(" that opens a date or year.
@@ -269,7 +304,7 @@ type datePos struct {
 }
 
 // findDates returns every valid calendar date in s, in order.
-func findDates(s string) []model.Date {
+func findDates(s string) []datePos {
 	var found []datePos
 	add := func(pos, y, mo, d int) {
 		if dt := (model.Date{Year: y, Month: mo, Day: d}); dt.Valid() {
@@ -295,11 +330,7 @@ func findDates(s string) []model.Date {
 		add(m[0], atoi(g[3]), atoi(g[2]), atoi(g[1]))
 	}
 	sort.SliceStable(found, func(i, j int) bool { return found[i].pos < found[j].pos })
-	out := make([]model.Date, len(found))
-	for i, f := range found {
-		out[i] = f.date
-	}
-	return out
+	return found
 }
 
 func intPtr(n int) *int { return &n }
@@ -361,7 +392,15 @@ func Parse(r model.Release, p Profile) Parsed {
 		n, _ := strconv.Atoi(m.sub[1])
 		out.Season, seriesMarked = intPtr(n), true
 	}
-	if epLike {
+	var bareYear *int
+	switch {
+	case m.hyphenMeta:
+		tail = s[m.end:]
+		if y := reYear.FindStringSubmatchIndex(tail); y != nil && y[0] == 1 {
+			n, _ := strconv.Atoi(tail[y[2]:y[3]])
+			bareYear = intPtr(n)
+		}
+	case epLike:
 		rest := s[m.end:]
 		if seriesMarked {
 			// "Series 2 Episode 3" is an episode, not a pack.
@@ -390,7 +429,7 @@ func Parse(r model.Release, p Profile) Parsed {
 			residue, _ := stripTrailingTech(mid)
 			hasTitle = namesEpisode(residue)
 		}
-	} else {
+	default:
 		tail = s[m.pos:]
 	}
 
@@ -426,12 +465,13 @@ func Parse(r model.Release, p Profile) Parsed {
 	dates := findDates(tail)
 	switch {
 	case len(dates) == 1:
-		d := dates[0]
+		d := dates[0].date
 		out.AirDate = &d
 	case len(dates) > 1:
-		out.Year = intPtr(dates[len(dates)-1].Year)
-	}
-	if out.AirDate == nil && out.Year == nil {
+		out.Year = intPtr(dates[len(dates)-1].date.Year)
+	case bareYear != nil:
+		out.Year = bareYear
+	default:
 		for _, g := range reParen.FindAllStringSubmatch(tail, -1) {
 			if y := reYear.FindStringSubmatch(g[1]); y != nil {
 				n, _ := strconv.Atoi(y[1])
