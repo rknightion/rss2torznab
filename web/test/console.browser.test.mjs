@@ -70,6 +70,17 @@ test("release status note has AA contrast in both themes", { timeout: 30_000 }, 
   }
 })
 
+test("Release detail labels the one-off form", { timeout: 30_000 }, async (t) => {
+  const form = { form: "one-off", title: "Fictional.Release.2026" }
+  const { page, go } = await consolePage(t, (route, url) => url.pathname === "/ui/api/releases/1"
+    ? route.fulfill({ json: { ...detail, forms: [form], parsed: { ok: true } } })
+    : route.abort())
+  await go("releases/1")
+  const row = page.getByRole("row").filter({ has: page.getByRole("cell", { name: form.title, exact: true }) })
+  await row.waitFor()
+  assert.deepEqual(await row.getByRole("cell").allTextContents(), ["One-off", form.title])
+})
+
 test("forced colours keep outlines on links, copy buttons and tables", { timeout: 30_000 }, async (t) => {
   const { page, go } = await consolePage(t, (route) => route.fulfill({ json: { items: [release], total: 1, page_size: 100 } }))
   await page.setViewportSize({ width: 800, height: 900 })
