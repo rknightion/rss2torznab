@@ -252,10 +252,25 @@ func serve(ctx context.Context, cfg *config.Config, log *slog.Logger) error {
 func newHTTPServer(addr string, handler http.Handler) *http.Server {
 	return &http.Server{
 		Addr:              addr,
-		Handler:           otelhttp.NewHandler(handler, "rss2torznab"),
+		Handler:           traceRequests(handler),
 		ReadHeaderTimeout: 10 * time.Second,
 		WriteTimeout:      120 * time.Second,
 	}
+}
+
+// traceRequests gives instrumentation the path and the application the full URL.
+func traceRequests(next http.Handler) http.Handler {
+	instrument := otelhttp.NewMiddleware("rss2torznab")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := *r.URL
+		path.RawQuery, path.ForceQuery = "", false
+		view := r.WithContext(r.Context())
+		view.URL, view.RequestURI = &path, path.RequestURI()
+		instrument(http.HandlerFunc(func(w http.ResponseWriter, traced *http.Request) {
+			traced.URL, traced.RequestURI = r.URL, r.RequestURI
+			next.ServeHTTP(w, traced)
+		})).ServeHTTP(w, view)
+	})
 }
 
 // routes sends the Torznab side's paths to it and everything else to the web interface.
