@@ -305,7 +305,8 @@ func (s *Server) handleRelease(w http.ResponseWriter, r *http.Request) {
 		if eps := m.MatchUmbrella(h); len(eps) > 0 {
 			e := eps[0]
 			name, _ := m.UmbrellaName(e.TVDBID)
-			out["umbrella"] = umbrellaView{name, e.TVDBID, e.Season, e.Episode, e.Title}
+			season, episode := e.Numbers()
+			out["umbrella"] = umbrellaView{name, e.TVDBID, season, episode, e.Title}
 		}
 	}
 	writeJSON(w, out)

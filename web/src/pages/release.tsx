@@ -120,7 +120,7 @@ function Pairs({ rows }: { rows: [string, React.ReactNode][] }) {
   )
 }
 
-const FORM_WORDS: { [form: string]: string } = { standard: "Season and episode", daily: "Air date", pack: "Season pack", oneoff: "One-off" }
+const FORM_WORDS: { [form: string]: string } = { standard: "Season and episode", daily: "Air date", pack: "Season pack", "one-off": "One-off" }
 
 // Meanings of the parser's reason codes, as described in docs/title-normalisation.md.
 const PARSE_REASONS: Record<string, string> = {
