@@ -42,7 +42,7 @@ The tracker working model is `~/repos/agent-docs/docs/github-tracker.md` (mainta
   `internal/webui/dist/.gitkeep` in a working tree; restore `.gitkeep` before committing if you run
   `just build` locally.
 - **Privacy and hygiene**: run `python3 .github/privacy/sweep --staged` before committing; CI runs
-  the `privacy-sweep` job on pull requests. Keep `codex/` and `docs/superpowers/` ignored in
+  the privacy sweep inside `pr-metadata.yml` on pull requests. Keep `codex/` and `docs/superpowers/` ignored in
   `.gitignore`.
 - **Workflow PRs**: any PR that changes `.github/workflows/` or `.github/actions/` must carry
   `Task: none, <reason>` (and optional `Refs #N`) with no `Closes #N` keyword.

@@ -99,15 +99,10 @@ jobs:
             VERSION=ci-${{ github.sha }}
             COMMIT=${{ github.sha }}
 
-  # The lines a pull request adds carry no identifier, email address, public address or credential
-  # shape. The reusable fails on any event but pull_request.
-  privacy-sweep:
-    if: github.event_name == 'pull_request'
-    permissions:
-      contents: read
-    uses: rknightion/.github/.github/workflows/privacy-sweep.yml@1a6fe37f1b24cacad3349a65e7731cae6e196542 # v1.72.0
-
+  # Pull requests run enforcing Zizmor with annotations inside pr-metadata.yml; keep this
+  # push caller on main so Code Scanning continues receiving Zizmor SARIF uploads.
   zizmor:
+    if: github.event_name == 'push'
     permissions:
       contents: read
       security-events: write
@@ -122,7 +117,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: always()
-    needs: [build-test, lint, govulncheck, docker-build, privacy-sweep, zizmor]
+    needs: [build-test, lint, govulncheck, docker-build, zizmor]
     permissions: {}
     steps:
       - name: Require each job to succeed
@@ -131,7 +126,6 @@ jobs:
           LINT: ${{ needs.lint.result }}
           GOVULNCHECK: ${{ needs.govulncheck.result }}
           DOCKER_BUILD: ${{ needs.docker-build.result }}
-          PRIVACY_SWEEP: ${{ needs.privacy-sweep.result }}
           ZIZMOR: ${{ needs.zizmor.result }}
           EVENT: ${{ github.event_name }}
         run: |
@@ -140,9 +134,8 @@ jobs:
           require lint "$LINT" success
           require govulncheck "$GOVULNCHECK" success
           require docker-build "$DOCKER_BUILD" success
-          require zizmor "$ZIZMOR" success
           if [[ "$EVENT" == pull_request ]]; then
-            require privacy-sweep "$PRIVACY_SWEEP" success
+            require zizmor "$ZIZMOR" skipped
           else
-            require privacy-sweep "$PRIVACY_SWEEP" skipped
+            require zizmor "$ZIZMOR" success
           fi
