@@ -124,6 +124,7 @@ const FORM_WORDS: { [form: string]: string } = { standard: "Season and episode",
 
 // Meanings of the parser's reason codes, as described in docs/title-normalisation.md.
 const PARSE_REASONS: Record<string, string> = {
+  "title-too-long": "The title exceeds the 1024-byte limit.",
   "pack-phrase": "The title describes a pack of different programmes.",
   "no-marker": "The title has no episode marker, date, year or bracket.",
   "empty-name": "There is no series name before the title marker.",
@@ -136,11 +137,13 @@ function Titles({ data }: { data: ReleaseDetail }) {
   for (const f of data.forms) rows.push([FORM_WORDS[f.form] ?? f.form, f.title])
   if (data.umbrella)
     rows.push(["Umbrella episode", `${data.umbrella.series} S${data.umbrella.season}E${data.umbrella.episode} ${data.umbrella.title}`])
+  const code = data.parsed.reason
+  const reason = Object.hasOwn(PARSE_REASONS, code) ? PARSE_REASONS[code] : code && `Reason code: ${code}`
   return (
     <>
       <Pairs rows={rows} />
       {!data.parsed.ok ? (
-        <p className="mt-5 text-sm text-ink-muted">This title was not recognised. {PARSE_REASONS[data.parsed.reason]}</p>
+        <p className="mt-5 text-sm text-ink-muted">This title was not recognised.{reason && ` ${reason}`}</p>
       ) : null}
     </>
   )

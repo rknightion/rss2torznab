@@ -143,10 +143,11 @@ Night Quiz [540p mp4]	raw	Night Quiz [540p mp4]	false	no-form
 
 | Reason | Meaning |
 | --- | --- |
+| `title-too-long` | The raw title exceeds the 1024-byte limit. |
 | `pack-phrase` | The title contains `daily pack`, `weekly pack`, `monthly pack`, `yearly pack` or `annual pack`. |
 | `no-marker` | No episode marker, date, year or bracket was found in the title. |
 | `empty-name` | Nothing remained for the series name after leading metadata was removed or before the marker. |
 | `series-episode-no-date` | A `Series N` or `SN` title with episode text in a non-pack type had no episode number or air date. |
 | `no-form` | A marker was found, but no episode number, season pack, air date or year produced a form. |
 
-Edit the configuration, restart the service and run the check again until the rows look right. The [web interface](web-interface.md#releases) shows the same titles for each stored release, with the parsed fields beside them.
+Edit the configuration, restart the service and run the check again until the rows look right. The [web interface](web-interface.md#releases) shows the same titles for each stored release, with the parsed fields beside them. If the release page has no explanation for a reason code, it shows the code instead.
