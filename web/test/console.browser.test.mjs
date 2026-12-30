@@ -81,6 +81,21 @@ test("Release detail labels the one-off form", { timeout: 30_000 }, async (t) =>
   assert.deepEqual(await row.getByRole("cell").allTextContents(), ["One-off", form.title])
 })
 
+for (const [reason, expected] of [
+  ["title-too-long", /1024-byte limit/],
+  ["constructor", /Reason code: constructor\b/],
+]) {
+  test(`Release detail explains unrecognised titles: ${reason}`, { timeout: 30_000 }, async (t) => {
+    const { page, go } = await consolePage(t, (route, url) => url.pathname === "/ui/api/releases/1"
+      ? route.fulfill({ json: { ...detail, parsed: { ok: false, reason } } })
+      : route.abort())
+    await go("releases/1")
+    const explanation = page.getByRole("tabpanel", { name: "Titles" }).getByText(/^This title was not recognised\./)
+    await explanation.waitFor()
+    assert.match(await explanation.innerText(), expected, `missing explanation for ${reason}`)
+  })
+}
+
 test("forced colours keep outlines on links, copy buttons and tables", { timeout: 30_000 }, async (t) => {
   const { page, go } = await consolePage(t, (route) => route.fulfill({ json: { items: [release], total: 1, page_size: 100 } }))
   await page.setViewportSize({ width: 800, height: 900 })
